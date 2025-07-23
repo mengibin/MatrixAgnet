@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能输入表单测试</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 8px;
+        }
+        .test-section h3 {
+            color: #555;
+            margin-top: 0;
+        }
+        textarea {
+            width: 100%;
+            min-height: 200px;
+            padding: 15px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            resize: vertical;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .copy-btn {
+            background: #28a745;
+        }
+        .copy-btn:hover {
+            background: #1e7e34;
+        }
+        .instructions {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            border-left: 4px solid #2196f3;
+        }
+        .example-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .example-btn {
+            background: #6c757d;
+            font-size: 14px;
+            padding: 8px 16px;
+        }
+        .example-btn:hover {
+            background: #545b62;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 智能输入表单测试工具</h1>
+        
+        <div class="instructions">
+            <h3>📋 使用说明</h3>
+            <ol>
+                <li>选择下方的示例JSON或自定义JSON格式</li>
+                <li>点击"复制到剪贴板"按钮</li>
+                <li>打开 <a href="/" target="_blank">MatrixAgent 应用</a></li>
+                <li>进入任意Agent聊天页面</li>
+                <li>将JSON内容粘贴作为AI回复测试</li>
+            </ol>
+        </div>
+
+        <div class="test-section">
+            <h3>🧪 测试示例</h3>
+            <div class="example-buttons">
+                <button class="example-btn" onclick="loadExample('basic')">基本信息表单</button>
+                <button class="example-btn" onclick="loadExample('survey')">产品调查表单</button>
+                <button class="example-btn" onclick="loadExample('feedback')">反馈表单</button>
+                <button class="example-btn" onclick="loadExample('meeting')">会议预约表单</button>
+            </div>
+            
+            <textarea id="jsonInput" placeholder="在这里粘贴或编辑JSON内容..."></textarea>
+            
+            <div style="margin-top: 15px;">
+                <button class="copy-btn" onclick="copyToClipboard()">📋 复制到剪贴板</button>
+                <button onclick="validateJSON()">✅ 验证JSON格式</button>
+                <button onclick="openApp()">🚀 打开应用测试</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 测试示例数据
+        const examples = {
+            basic: {
+                "status": "input_required",
+                "message": "为了为您提供个性化服务，请填写以下基本信息：",
+                "input_fields": [
+                    {
+                        "field_name": "name",
+                        "field_label": "姓名",
+                        "field_type": "text",
+                        "required": true,
+                        "placeholder": "请输入您的姓名"
+                    },
+                    {
+                        "field_name": "email",
+                        "field_label": "邮箱",
+                        "field_type": "email",
+                        "required": true,
+                        "placeholder": "请输入您的邮箱地址"
+                    },
+                    {
+                        "field_name": "phone",
+                        "field_label": "手机号",
+                        "field_type": "phone",
+                        "required": false,
+                        "placeholder": "请输入您的手机号码"
+                    }
+                ],
+                "submit_action": {
+                    "type": "callback",
+                    "endpoint": "/submit_user_data",
+                    "method": "POST",
+                    "button_text": "提交信息"
+                }
+            },
+            survey: {
+                "status": "input_required",
+                "message": "为了推荐合适的产品，请告诉我们您的需求：",
+                "input_fields": [
+                    {
+                        "field_name": "product_category",
+                        "field_label": "产品类别",
+                        "field_type": "select",
+                        "required": true,
+                        "options": [
+                            {"value": "software", "label": "软件产品"},
+                            {"value": "hardware", "label": "硬件产品"},
+                            {"value": "service", "label": "服务产品"}
+                        ]
+                    },
+                    {
+                        "field_name": "budget",
+                        "field_label": "预算范围",
+                        "field_type": "radio",
+                        "required": true,
+                        "options": [
+                            {"value": "low", "label": "1万以下"},
+                            {"value": "medium", "label": "1-5万"},
+                            {"value": "high", "label": "5万以上"}
+                        ]
+                    },
+                    {
+                        "field_name": "features",
+                        "field_label": "关注功能",
+                        "field_type": "checkbox",
+                        "required": false,
+                        "options": [
+                            {"value": "performance", "label": "性能优化"},
+                            {"value": "security", "label": "安全性"},
+                            {"value": "usability", "label": "易用性"},
+                            {"value": "scalability", "label": "可扩展性"}
+                        ]
+                    },
+                    {
+                        "field_name": "urgent",
+                        "field_label": "是否紧急",
+                        "field_type": "switch",
+                        "required": false,
+                        "default_value": false
+                    }
+                ],
+                "submit_action": {
+                    "type": "callback",
+                    "endpoint": "/submit_requirements",
+                    "method": "POST",
+                    "button_text": "提交需求"
+                }
+            },
+            feedback: {
+                "status": "input_required",
+                "message": "请为我们的服务打分并提供反馈：",
+                "input_fields": [
+                    {
+                        "field_name": "rating",
+                        "field_label": "服务评分",
+                        "field_type": "number",
+                        "required": true,
+                        "placeholder": "1-5分"
+                    },
+                    {
+                        "field_name": "satisfaction",
+                        "field_label": "满意度",
+                        "field_type": "select",
+                        "required": true,
+                        "options": [
+                            {"value": "very_satisfied", "label": "非常满意"},
+                            {"value": "satisfied", "label": "满意"},
+                            {"value": "neutral", "label": "一般"},
+                            {"value": "dissatisfied", "label": "不满意"}
+                        ]
+                    },
+                    {
+                        "field_name": "feedback",
+                        "field_label": "详细反馈",
+                        "field_type": "textarea",
+                        "required": false,
+                        "placeholder": "请告诉我们您的具体意见和建议..."
+                    }
+                ],
+                "submit_action": {
+                    "type": "callback",
+                    "endpoint": "/submit_feedback",
+                    "method": "POST",
+                    "button_text": "提交反馈"
+                }
+            },
+            meeting: {
+                "status": "input_required",
+                "message": "请选择您的会议时间和参会方式：",
+                "input_fields": [
+                    {
+                        "field_name": "meeting_title",
+                        "field_label": "会议主题",
+                        "field_type": "text",
+                        "required": true,
+                        "placeholder": "请输入会议主题"
+                    },
+                    {
+                        "field_name": "meeting_date",
+                        "field_label": "会议日期",
+                        "field_type": "date",
+                        "required": true
+                    },
+                    {
+                        "field_name": "meeting_time",
+                        "field_label": "会议时间",
+                        "field_type": "time",
+                        "required": true
+                    },
+                    {
+                        "field_name": "meeting_type",
+                        "field_label": "会议类型",
+                        "field_type": "radio",
+                        "required": true,
+                        "options": [
+                            {"value": "online", "label": "线上会议"},
+                            {"value": "offline", "label": "线下会议"}
+                        ]
+                    },
+                    {
+                        "field_name": "send_reminder",
+                        "field_label": "发送提醒",
+                        "field_type": "switch",
+                        "required": false,
+                        "default_value": true
+                    }
+                ],
+                "submit_action": {
+                    "type": "callback",
+                    "endpoint": "/schedule_meeting",
+                    "method": "POST",
+                    "button_text": "预约会议"
+                }
+            }
+        };
+
+        // 加载示例
+        function loadExample(type) {
+            const textarea = document.getElementById('jsonInput');
+            textarea.value = JSON.stringify(examples[type], null, 2);
+        }
+
+        // 复制到剪贴板
+        function copyToClipboard() {
+            const textarea = document.getElementById('jsonInput');
+            textarea.select();
+            document.execCommand('copy');
+            alert('✅ JSON已复制到剪贴板！');
+        }
+
+        // 验证JSON格式
+        function validateJSON() {
+            const textarea = document.getElementById('jsonInput');
+            try {
+                const json = JSON.parse(textarea.value);
+                if (json.status === 'input_required') {
+                    alert('✅ JSON格式正确，包含必需的input_required状态！');
+                } else {
+                    alert('⚠️ JSON格式正确，但缺少"status": "input_required"字段！');
+                }
+            } catch (e) {
+                alert('❌ JSON格式错误：' + e.message);
+            }
+        }
+
+        // 打开应用
+        function openApp() {
+            window.open('/', '_blank');
+        }
+
+        // 页面加载时加载默认示例
+        document.addEventListener('DOMContentLoaded', function() {
+            loadExample('basic');
+        });
+    </script>
+</body>
+</html> 

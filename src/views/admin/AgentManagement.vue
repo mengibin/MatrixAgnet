@@ -77,7 +77,18 @@
           </template>
         </el-table-column>
         
-        <el-table-column prop="difyUrl" label="Dify URL" width="200" show-overflow-tooltip />
+        <el-table-column prop="difyUrl" label="Dify 聊天URL" width="200" show-overflow-tooltip />
+        
+        <el-table-column prop="difyApiUrl" label="API地址" width="150" show-overflow-tooltip />
+        
+        <el-table-column prop="difyUsername" label="用户名" width="120" show-overflow-tooltip />
+        
+        <el-table-column prop="apiKey" label="API密钥" width="120">
+          <template #default="{ row }">
+            <span v-if="row.apiKey">{{ maskApiKey(row.apiKey) }}</span>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         
         <el-table-column prop="isActive" label="状态" width="100">
           <template #default="{ row }">
@@ -154,15 +165,63 @@
           </el-select>
         </el-form-item>
         
-        <el-form-item label="Dify 聊天URL" prop="difyUrl">
-          <el-input 
-            v-model="agentForm.difyUrl" 
-            placeholder="例如：http://192.168.3.26/chatbot/AU6ly5GRjv6yXJA1"
-          />
+        <el-form-item label="集成类型" prop="integrationType">
+          <el-radio-group v-model="agentForm.integrationType" @change="onIntegrationTypeChange">
+            <el-radio value="iframe">嵌入模式</el-radio>
+            <el-radio value="api">API模式</el-radio>
+          </el-radio-group>
           <div class="form-help-text">
-            请输入完整的 Dify 聊天页面 URL，将用于 iframe 嵌入
+            选择 Dify 集成方式：嵌入模式直接显示聊天界面，API模式通过接口调用
           </div>
         </el-form-item>
+        
+        <!-- 嵌入模式：只需要聊天URL -->
+        <template v-if="agentForm.integrationType === 'iframe'">
+          <el-form-item label="Dify 聊天URL" prop="difyUrl">
+            <el-input 
+              v-model="agentForm.difyUrl" 
+              placeholder="例如：http://192.168.3.26/chatbot/AU6ly5GRjv6yXJA1"
+            />
+            <div class="form-help-text">
+              请输入完整的 Dify 聊天页面 URL，将用于 iframe 嵌入
+            </div>
+          </el-form-item>
+        </template>
+        
+        <!-- API模式：需要API地址、用户名和密钥 -->
+        <template v-if="agentForm.integrationType === 'api'">
+          <el-form-item label="Dify API地址" prop="difyApiUrl">
+            <el-input 
+              v-model="agentForm.difyApiUrl" 
+              placeholder="例如：https://api.dify.ai/v1"
+            />
+            <div class="form-help-text">
+              Dify API服务地址，默认为 https://api.dify.ai/v1
+            </div>
+          </el-form-item>
+          
+          <el-form-item label="Dify用户名" prop="difyUsername">
+            <el-input 
+              v-model="agentForm.difyUsername" 
+              placeholder="请输入Dify用户名"
+            />
+            <div class="form-help-text">
+              用于身份验证的Dify用户名
+            </div>
+          </el-form-item>
+          
+          <el-form-item label="API密钥" prop="apiKey">
+            <el-input 
+              v-model="agentForm.apiKey" 
+              type="password"
+              placeholder="请输入Dify API密钥"
+              show-password
+            />
+            <div class="form-help-text">
+              用于调用Dify API的密钥，建议定期更换
+            </div>
+          </el-form-item>
+        </template>
         
         <el-form-item label="启用状态">
           <el-switch v-model="agentForm.isActive" />
@@ -203,22 +262,44 @@ const agentForm = ref({
   icon: '',
   description: '',
   category: '',
+  integrationType: 'iframe', // 默认为嵌入模式
   difyUrl: '',
+  difyApiUrl: 'https://api.dify.ai/v1',
+  difyUsername: '',
+  apiKey: '',
   isActive: true
 })
 
 const agentFormRef = ref(null)
 
-const agentRules = {
+const agentRules = computed(() => ({
   name: [{ required: true, message: '请输入应用名称', trigger: 'blur' }],
   icon: [{ required: true, message: '请输入应用图标', trigger: 'blur' }],
   description: [{ required: true, message: '请输入应用描述', trigger: 'blur' }],
   category: [{ required: true, message: '请选择应用分类', trigger: 'change' }],
-  difyUrl: [
-    { required: true, message: '请输入Dify聊天URL', trigger: 'blur' },
-    { type: 'url', message: '请输入有效的URL地址', trigger: 'blur' }
-  ]
-}
+  integrationType: [{ required: true, message: '请选择集成类型', trigger: 'change' }],
+  // 嵌入模式的验证规则
+  ...(agentForm.value.integrationType === 'iframe' ? {
+    difyUrl: [
+      { required: true, message: '请输入Dify聊天URL', trigger: 'blur' },
+      { type: 'url', message: '请输入有效的URL地址', trigger: 'blur' }
+    ]
+  } : {}),
+  // API模式的验证规则
+  ...(agentForm.value.integrationType === 'api' ? {
+    difyApiUrl: [
+      { required: true, message: '请输入Dify API地址', trigger: 'blur' },
+      { type: 'url', message: '请输入有效的URL地址', trigger: 'blur' }
+    ],
+    difyUsername: [
+      { required: true, message: '请输入Dify用户名', trigger: 'blur' }
+    ],
+    apiKey: [
+      { required: true, message: '请输入API密钥', trigger: 'blur' },
+      { min: 10, message: 'API密钥长度不能少于10位', trigger: 'blur' }
+    ]
+  } : {})
+}))
 
 // 计算属性
 const filteredAgents = computed(() => {
@@ -268,6 +349,17 @@ const resetFilters = () => {
 const editAgent = (agent) => {
   editingAgent.value = agent
   agentForm.value = { ...agent }
+  
+  // 根据现有数据推断集成类型
+  if (agent.difyUrl && !agent.difyApiUrl && !agent.difyUsername && !agent.apiKey) {
+    agentForm.value.integrationType = 'iframe'
+  } else if (agent.difyApiUrl && agent.difyUsername && agent.apiKey) {
+    agentForm.value.integrationType = 'api'
+  } else {
+    // 如果都有数据或都没有，默认为嵌入模式
+    agentForm.value.integrationType = 'iframe'
+  }
+  
   showCreateDialog.value = true
 }
 
@@ -319,6 +411,19 @@ const saveAgent = async () => {
   }
 }
 
+const onIntegrationTypeChange = () => {
+  // 切换集成类型时清空相关字段
+  if (agentForm.value.integrationType === 'iframe') {
+    // 切换到嵌入模式时清空API相关字段
+    agentForm.value.difyApiUrl = 'https://api.dify.ai/v1'
+    agentForm.value.difyUsername = ''
+    agentForm.value.apiKey = ''
+  } else if (agentForm.value.integrationType === 'api') {
+    // 切换到API模式时清空URL字段
+    agentForm.value.difyUrl = ''
+  }
+}
+
 const cancelEdit = () => {
   showCreateDialog.value = false
   editingAgent.value = null
@@ -327,13 +432,25 @@ const cancelEdit = () => {
     icon: '',
     description: '',
     category: '',
+    integrationType: 'iframe',
     difyUrl: '',
+    difyApiUrl: 'https://api.dify.ai/v1',
+    difyUsername: '',
+    apiKey: '',
     isActive: true
   }
 }
 
 const formatDate = (dateString) => {
   return new Date(dateString).toLocaleDateString()
+}
+
+const maskApiKey = (apiKey) => {
+  if (!apiKey) return '-'
+  if (apiKey.length <= 8) return apiKey
+  const start = apiKey.substring(0, 4)
+  const end = apiKey.substring(apiKey.length - 4)
+  return `${start}***${end}`
 }
 
 // 初始化

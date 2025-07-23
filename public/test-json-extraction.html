@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能JSON提取测试页面</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+            color: #333;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 2px 20px rgba(0, 0, 0, 0.1);
+        }
+        
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .test-section {
+            margin-bottom: 40px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        
+        .test-section h3 {
+            color: #007bff;
+            margin-top: 0;
+        }
+        
+        .test-input {
+            width: 100%;
+            min-height: 100px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.4;
+            resize: vertical;
+            background: white;
+        }
+        
+        .test-buttons {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #0056b3;
+        }
+        
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background: #545b62;
+        }
+        
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background: #1e7e34;
+        }
+        
+        .result-section {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+        }
+        
+        .result-title {
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #495057;
+        }
+        
+        .result-content {
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            background: white;
+            padding: 10px;
+            border-radius: 4px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .success {
+            color: #28a745;
+            background: #d4edda;
+            border-color: #c3e6cb;
+        }
+        
+        .error {
+            color: #dc3545;
+            background: #f8d7da;
+            border-color: #f5c6cb;
+        }
+        
+        .info {
+            color: #0c5460;
+            background: #d1ecf1;
+            border-color: #bee5eb;
+        }
+        
+        .instructions {
+            background: #e7f3ff;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+            margin-bottom: 30px;
+        }
+        
+        .instructions h3 {
+            color: #007bff;
+            margin-top: 0;
+        }
+        
+        .instructions p {
+            margin: 10px 0;
+            line-height: 1.6;
+        }
+        
+        .instructions code {
+            background: #f1f3f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 智能JSON提取测试页面</h1>
+        
+        <div class="instructions">
+            <h3>📋 使用说明</h3>
+            <p>这个页面用于测试智能JSON提取功能。您可以：</p>
+            <ul>
+                <li>点击预设的测试用例按钮自动填充内容</li>
+                <li>手动输入包含JSON的文本</li>
+                <li>点击"提取JSON"按钮测试提取功能</li>
+                <li>点击"复制到剪贴板"按钮，然后粘贴到AgentChat页面进行实际测试</li>
+            </ul>
+            <p><strong>注意：</strong>此页面仅用于测试JSON提取逻辑，实际的表单渲染需要在AgentChat页面中查看。</p>
+        </div>
+        
+        <div class="test-section">
+            <h3>🧪 测试用例1：基本混合文本</h3>
+            <textarea class="test-input" id="test1" placeholder="输入包含JSON的文本..."></textarea>
+            <div class="test-buttons">
+                <button class="btn btn-primary" onclick="loadTestCase(1)">加载测试用例1</button>
+                <button class="btn btn-secondary" onclick="extractJson('test1')">提取JSON</button>
+                <button class="btn btn-success" onclick="copyToClipboard('test1')">复制到剪贴板</button>
+            </div>
+            <div class="result-section" id="result1" style="display: none;">
+                <div class="result-title">提取结果：</div>
+                <div class="result-content" id="result1-content"></div>
+            </div>
+        </div>
+        
+        <div class="test-section">
+            <h3>🧪 测试用例2：多个JSON片段</h3>
+            <textarea class="test-input" id="test2" placeholder="输入包含多个JSON的文本..."></textarea>
+            <div class="test-buttons">
+                <button class="btn btn-primary" onclick="loadTestCase(2)">加载测试用例2</button>
+                <button class="btn btn-secondary" onclick="extractJson('test2')">提取JSON</button>
+                <button class="btn btn-success" onclick="copyToClipboard('test2')">复制到剪贴板</button>
+            </div>
+            <div class="result-section" id="result2" style="display: none;">
+                <div class="result-title">提取结果：</div>
+                <div class="result-content" id="result2-content"></div>
+            </div>
+        </div>
+        
+        <div class="test-section">
+            <h3>🧪 测试用例3：格式化的JSON</h3>
+            <textarea class="test-input" id="test3" placeholder="输入包含格式化JSON的文本..."></textarea>
+            <div class="test-buttons">
+                <button class="btn btn-primary" onclick="loadTestCase(3)">加载测试用例3</button>
+                <button class="btn btn-secondary" onclick="extractJson('test3')">提取JSON</button>
+                <button class="btn btn-success" onclick="copyToClipboard('test3')">复制到剪贴板</button>
+            </div>
+            <div class="result-section" id="result3" style="display: none;">
+                <div class="result-title">提取结果：</div>
+                <div class="result-content" id="result3-content"></div>
+            </div>
+        </div>
+        
+        <div class="test-section">
+            <h3>🧪 测试用例4：复杂嵌套JSON</h3>
+            <textarea class="test-input" id="test4" placeholder="输入包含复杂嵌套JSON的文本..."></textarea>
+            <div class="test-buttons">
+                <button class="btn btn-primary" onclick="loadTestCase(4)">加载测试用例4</button>
+                <button class="btn btn-secondary" onclick="extractJson('test4')">提取JSON</button>
+                <button class="btn btn-success" onclick="copyToClipboard('test4')">复制到剪贴板</button>
+            </div>
+            <div class="result-section" id="result4" style="display: none;">
+                <div class="result-title">提取结果：</div>
+                <div class="result-content" id="result4-content"></div>
+            </div>
+        </div>
+        
+        <div class="test-section">
+            <h3>🧪 自定义测试</h3>
+            <textarea class="test-input" id="custom" placeholder="输入您自定义的测试内容..."></textarea>
+            <div class="test-buttons">
+                <button class="btn btn-secondary" onclick="extractJson('custom')">提取JSON</button>
+                <button class="btn btn-success" onclick="copyToClipboard('custom')">复制到剪贴板</button>
+            </div>
+            <div class="result-section" id="resultCustom" style="display: none;">
+                <div class="result-title">提取结果：</div>
+                <div class="result-content" id="resultCustom-content"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 测试用例数据
+        const testCases = {
+            1: `根据您的需求，我需要收集联系信息 {"status": "input_required", "message": "请填写您的联系方式", "input_fields": [{"field_name": "name", "field_label": "姓名", "field_type": "text", "required": true, "placeholder": "请输入您的姓名"}, {"field_name": "phone", "field_label": "电话", "field_type": "phone", "required": true, "placeholder": "请输入手机号"}], "submit_action": {"type": "callback", "endpoint": "/submit_contact", "method": "POST", "button_text": "提交联系方式"}} 请填写完整信息。`,
+            
+            2: `这里有一个无关的JSON {"test": "data"}，但真正的表单在这里：{"status": "input_required", "message": "反馈表单", "input_fields": [{"field_name": "rating", "field_label": "评分", "field_type": "number", "required": true, "min": 1, "max": 5}, {"field_name": "comment", "field_label": "意见", "field_type": "textarea", "required": false, "placeholder": "请留下您的宝贵意见"}], "submit_action": {"type": "callback", "endpoint": "/submit_feedback", "method": "POST", "button_text": "提交反馈"}} 请填写反馈。`,
+            
+            3: `为了完成任务，请填写信息：
+
+{
+  "status": "input_required",
+  "message": "任务信息收集",
+  "input_fields": [
+    {
+      "field_name": "project_name",
+      "field_label": "项目名称",
+      "field_type": "text",
+      "required": true,
+      "placeholder": "请输入项目名称"
+    },
+    {
+      "field_name": "priority",
+      "field_label": "优先级",
+      "field_type": "select",
+      "required": true,
+      "options": [
+        {"value": "high", "label": "高"},
+        {"value": "medium", "label": "中"},
+        {"value": "low", "label": "低"}
+      ]
+    },
+    {
+      "field_name": "deadline",
+      "field_label": "截止时间",
+      "field_type": "date",
+      "required": false
+    }
+  ],
+  "submit_action": {
+    "type": "callback",
+    "endpoint": "/submit_task",
+    "method": "POST",
+    "button_text": "提交任务"
+  }
+}
+
+填写完成后我会为您处理。`,
+            
+            4: `系统检测到需要用户输入，配置如下：{"status": "input_required", "message": "高级配置表单", "input_fields": [{"field_name": "user_info", "field_label": "用户信息", "field_type": "text", "required": true, "placeholder": "请输入用户信息"}, {"field_name": "preferences", "field_label": "偏好设置", "field_type": "checkbox", "required": false, "options": [{"value": "notifications", "label": "接收通知"}, {"value": "analytics", "label": "数据分析"}, {"value": "marketing", "label": "营销信息"}]}, {"field_name": "subscription", "field_label": "订阅类型", "field_type": "radio", "required": true, "options": [{"value": "free", "label": "免费版"}, {"value": "pro", "label": "专业版"}, {"value": "enterprise", "label": "企业版"}]}], "submit_action": {"type": "callback", "endpoint": "/submit_config", "method": "POST", "button_text": "保存配置"}} 请根据需要配置。`
+        };
+        
+        // 加载测试用例
+        function loadTestCase(caseNumber) {
+            const textarea = document.getElementById(`test${caseNumber}`);
+            textarea.value = testCases[caseNumber];
+            
+            // 隐藏之前的结果
+            const resultDiv = document.getElementById(`result${caseNumber}`);
+            resultDiv.style.display = 'none';
+        }
+        
+        // 提取JSON的逻辑（简化版本，用于测试）
+        function extractJsonFromText(text) {
+            try {
+                // 1. 查找JSON代码块
+                const jsonCodeBlock = text.match(/```json\s*([\s\S]*?)\s*```/) || 
+                                     text.match(/```\s*([\s\S]*?)\s*```/);
+                
+                if (jsonCodeBlock) {
+                    try {
+                        const parsed = JSON.parse(jsonCodeBlock[1]);
+                        if (parsed.status === 'input_required') {
+                            return { success: true, data: parsed, method: 'JSON代码块' };
+                        }
+                    } catch (e) {
+                        console.debug('代码块JSON解析失败:', e);
+                    }
+                }
+                
+                // 2. 尝试直接解析整个内容
+                try {
+                    const parsed = JSON.parse(text);
+                    if (parsed.status === 'input_required') {
+                        return { success: true, data: parsed, method: '整个内容解析' };
+                    }
+                } catch (e) {
+                    // 继续尝试其他方法
+                }
+                
+                // 3. 智能提取文本中的JSON对象
+                const jsonStartPositions = [];
+                for (let i = 0; i < text.length; i++) {
+                    if (text[i] === '{') {
+                        jsonStartPositions.push(i);
+                    }
+                }
+                
+                for (const startPos of jsonStartPositions) {
+                    let braceCount = 0;
+                    let inString = false;
+                    let escaped = false;
+                    
+                    for (let i = startPos; i < text.length; i++) {
+                        const char = text[i];
+                        
+                        if (escaped) {
+                            escaped = false;
+                            continue;
+                        }
+                        
+                        if (char === '\\' && inString) {
+                            escaped = true;
+                            continue;
+                        }
+                        
+                        if (char === '"' && !escaped) {
+                            inString = !inString;
+                            continue;
+                        }
+                        
+                        if (!inString) {
+                            if (char === '{') {
+                                braceCount++;
+                            } else if (char === '}') {
+                                braceCount--;
+                                
+                                if (braceCount === 0) {
+                                    const jsonStr = text.substring(startPos, i + 1);
+                                    
+                                    try {
+                                        const parsed = JSON.parse(jsonStr);
+                                        if (parsed && typeof parsed === 'object' && parsed.status === 'input_required') {
+                                            return { success: true, data: parsed, method: '智能文本提取' };
+                                        }
+                                    } catch (e) {
+                                        // 继续尝试下一个
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                return { success: false, error: '未找到有效的input_required JSON' };
+                
+            } catch (error) {
+                return { success: false, error: error.message };
+            }
+        }
+        
+        // 提取JSON并显示结果
+        function extractJson(textareaId) {
+            const textarea = document.getElementById(textareaId);
+            const text = textarea.value;
+            
+            if (!text.trim()) {
+                alert('请先输入测试内容');
+                return;
+            }
+            
+            const result = extractJsonFromText(text);
+            
+            const resultId = textareaId === 'custom' ? 'resultCustom' : `result${textareaId.replace('test', '')}`;
+            const resultDiv = document.getElementById(resultId);
+            const resultContent = document.getElementById(`${resultId}-content`);
+            
+            if (result.success) {
+                resultContent.className = 'result-content success';
+                resultContent.textContent = `✅ 提取成功！\n\n提取方法：${result.method}\n\n提取到的JSON：\n${JSON.stringify(result.data, null, 2)}`;
+            } else {
+                resultContent.className = 'result-content error';
+                resultContent.textContent = `❌ 提取失败：${result.error}`;
+            }
+            
+            resultDiv.style.display = 'block';
+        }
+        
+        // 复制到剪贴板
+        function copyToClipboard(textareaId) {
+            const textarea = document.getElementById(textareaId);
+            const text = textarea.value;
+            
+            if (!text.trim()) {
+                alert('请先输入测试内容');
+                return;
+            }
+            
+            navigator.clipboard.writeText(text).then(function() {
+                alert('内容已复制到剪贴板！\n\n现在可以粘贴到AgentChat页面进行实际测试。');
+            }, function(err) {
+                console.error('复制失败:', err);
+                alert('复制失败，请手动复制内容');
+            });
+        }
+        
+        // 页面加载时的初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('智能JSON提取测试页面已加载');
+            
+            // 添加全局错误处理
+            window.addEventListener('error', function(e) {
+                console.error('页面错误:', e.error);
+            });
+        });
+    </script>
+</body>
+</html> 

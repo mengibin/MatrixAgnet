@@ -24,7 +24,7 @@
 
     <!-- 主要内容区域 -->
     <main class="chat-main">
-      <div class="container">
+      <div class="container" style="height: 100%;">
         <div class="chat-layout">
           <!-- A部分：Dify API 聊天界面 -->
           <section class="chat-section" :class="{ 'full-width': !showDynamicPanel }">
@@ -35,21 +35,57 @@
                 class="message-item"
                 :class="{ 'user-message': message.isUser, 'assistant-message': !message.isUser }"
               >
-                <div class="message-content">
-                  <div class="message-text" v-html="formatMessage(message.content)"></div>
+                <!-- 消息头像 -->
+                <div class="message-avatar">
+                  <template v-if="message.isUser">
+                    👤
+                  </template>
+                  <template v-else>
+                    🤖
+                  </template>
+                </div>
+                
+                <!-- 消息包装器 -->
+                <div class="message-wrapper">
+                  <div class="message-content" :class="{ 
+                    'form-submit-message': message.isFormSubmit,
+                    'error-message': message.isError 
+                  }">
+                    <div class="message-text" v-html="formatMessage(message.content)"></div>
+                    
+                    <!-- 表单提交数据预览 -->
+                    <div v-if="message.isFormSubmit && message.formData" class="form-data-preview">
+                      <div class="form-data-header">📋 提交的数据:</div>
+                      <div class="form-data-content">
+                        <div 
+                          v-for="(value, key) in message.formData" 
+                          :key="key"
+                          class="form-data-item"
+                        >
+                          <span class="data-key">{{ key }}:</span>
+                          <span class="data-value">{{ value }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                   <div class="message-meta">
                     <span class="message-time">{{ formatTime(message.timestamp) }}</span>
                     <span v-if="message.isStreaming" class="streaming-indicator">正在输入...</span>
+                    <span v-if="message.isFormSubmit" class="form-submit-indicator">表单提交</span>
+                    <span v-if="message.isError" class="error-indicator">错误</span>
                   </div>
                 </div>
               </div>
               
               <!-- 正在输入指示器 -->
               <div v-if="isTyping" class="typing-indicator">
-                <div class="typing-dots">
-                  <span></span>
-                  <span></span>
-                  <span></span>
+                <div class="message-avatar">🤖</div>
+                <div class="typing-content">
+                  <div class="typing-dots">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -72,9 +108,8 @@
                   :loading="isSending"
                   :disabled="!inputMessage.trim()"
                   class="send-button"
-                >
-                  发送
-                </el-button>
+                  :icon="Position"
+                ></el-button>
               </div>
             </div>
           </section>
@@ -82,9 +117,12 @@
           <!-- B部分：动态渲染面板 -->
           <section v-if="showDynamicPanel" class="dynamic-panel">
             <div class="panel-header">
-              <h4>智能渲染</h4>
+              <h4>显示与交互</h4>
               <div class="panel-controls">
-                <el-button text @click="toggleDynamicPanel" :icon="Close"></el-button>
+                <span v-if="settings.debugMode" class="panel-status">
+                  {{ currentRenderComponent?.name || 'DefaultRenderer' }}
+                </span>
+                <el-button text @click="toggleDynamicPanel" :icon="Close" title="隐藏面板"></el-button>
               </div>
             </div>
             
@@ -105,21 +143,64 @@
     <!-- 设置对话框 -->
     <el-dialog v-model="showSettings" title="聊天设置" width="500px">
       <el-form :model="settings" label-width="120px">
-        <el-form-item label="API密钥">
-          <el-input v-model="settings.apiKey" placeholder="请输入Dify API密钥" show-password></el-input>
-        </el-form-item>
-        <el-form-item label="API地址">
-          <el-input v-model="settings.apiBase" placeholder="请输入Dify API地址"></el-input>
-        </el-form-item>
-        <el-form-item label="用户ID">
-          <el-input v-model="settings.userId" placeholder="请输入用户ID"></el-input>
-        </el-form-item>
-        <el-form-item label="动态渲染">
-          <el-switch v-model="settings.enableDynamicRender"></el-switch>
-        </el-form-item>
-        <el-form-item label="调试模式">
-          <el-switch v-model="settings.debugMode"></el-switch>
-        </el-form-item>
+        <!-- 应用配置信息 -->
+        <div v-if="currentAgent" class="app-config-info">
+          <el-alert 
+            title="应用配置信息" 
+            type="info" 
+            :closable="false"
+            show-icon
+          >
+            <template #default>
+              <div class="config-details">
+                <p><strong>集成类型：</strong>{{ currentAgent.integrationType === 'api' ? 'API模式' : '嵌入模式' }}</p>
+                <p v-if="currentAgent.apiKey"><strong>API密钥：</strong>{{ maskApiKey(currentAgent.apiKey) }}</p>
+                <p v-if="currentAgent.difyApiUrl"><strong>API地址：</strong>{{ currentAgent.difyApiUrl }}</p>
+                <p v-if="currentAgent.difyUsername"><strong>用户名：</strong>{{ currentAgent.difyUsername }}</p>
+              </div>
+            </template>
+          </el-alert>
+        </div>
+        
+        <!-- 个人设置 -->
+        <div class="personal-settings">
+          <el-divider>个人设置</el-divider>
+          
+          <el-form-item 
+            label="API密钥" 
+            v-if="!currentAgent?.apiKey"
+          >
+            <el-input 
+              v-model="settings.apiKey" 
+              placeholder="请输入Dify API密钥" 
+              show-password
+            ></el-input>
+            <div class="form-help">应用未配置API密钥，需要手动输入</div>
+          </el-form-item>
+          
+          <el-form-item 
+            label="API地址" 
+            v-if="!currentAgent?.difyApiUrl"
+          >
+            <el-input 
+              v-model="settings.apiBase" 
+              placeholder="请输入Dify API地址"
+            ></el-input>
+            <div class="form-help">应用未配置API地址，需要手动输入</div>
+          </el-form-item>
+          
+          <el-form-item label="用户ID">
+            <el-input v-model="settings.userId" placeholder="请输入用户ID"></el-input>
+          </el-form-item>
+          
+          <el-form-item label="动态渲染">
+            <el-switch v-model="settings.enableDynamicRender"></el-switch>
+          </el-form-item>
+          
+          <el-form-item label="调试模式">
+            <el-switch v-model="settings.debugMode"></el-switch>
+          </el-form-item>
+        </div>
       </el-form>
       
       <template #footer>
@@ -135,7 +216,7 @@ import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAgentStore } from '@/stores/agent'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Delete, Setting, Close } from '@element-plus/icons-vue'
+import { ArrowLeft, Delete, Setting, Close, Position } from '@element-plus/icons-vue'
 
 // 动态渲染组件
 import DefaultRenderer from '@/components/renderers/DefaultRenderer.vue'
@@ -144,6 +225,7 @@ import TableRenderer from '@/components/renderers/TableRenderer.vue'
 import CardRenderer from '@/components/renderers/CardRenderer.vue'
 import ListRenderer from '@/components/renderers/ListRenderer.vue'
 import FormRenderer from '@/components/renderers/FormRenderer.vue'
+import InputRenderer from '@/components/renderers/InputRenderer.vue'
 
 const route = useRoute()
 const agentStore = useAgentStore()
@@ -155,7 +237,7 @@ const inputMessage = ref('')
 const isSending = ref(false)
 const isTyping = ref(false)
 const showSettings = ref(false)
-const showDynamicPanel = ref(true)
+const showDynamicPanel = ref(false)
 const messagesContainer = ref(null)
 const currentConversationId = ref(null)
 const currentMessageId = ref(null)
@@ -182,6 +264,8 @@ const currentRenderComponent = computed(() => {
   const answerType = analyzeAnswerType(lastAssistantMessage.value.content)
   
   switch (answerType) {
+    case 'input':
+      return InputRenderer
     case 'chart':
       return ChartRenderer
     case 'table':
@@ -196,6 +280,242 @@ const currentRenderComponent = computed(() => {
       return DefaultRenderer
   }
 })
+
+// 工具函数
+const fixUnicodeEscape = (jsonString) => {
+  try {
+    // 修复不完整的Unicode转义序列
+    let fixed = jsonString
+    
+    // 查找不完整的Unicode转义（例如 \u540 而不是 \u540E）
+    const incompleteUnicodeRegex = /\\u[0-9a-fA-F]{0,3}(?![0-9a-fA-F])/g
+    
+    // 替换不完整的Unicode转义为空字符串
+    fixed = fixed.replace(incompleteUnicodeRegex, '')
+    
+    // 修复可能的JSON结构问题
+    // 如果字符串在某个地方被截断，尝试补全
+    if (fixed.endsWith('\\u')) {
+      fixed = fixed.slice(0, -2) // 移除末尾的 \u
+    }
+    
+    // 如果JSON字符串没有正确结束，尝试补全
+    const openBraces = (fixed.match(/\{/g) || []).length
+    const closeBraces = (fixed.match(/\}/g) || []).length
+    
+    // 计算未转义的引号数量（兼容性更好的方法）
+    let openQuotes = 0
+    let escaped = false
+    for (let i = 0; i < fixed.length; i++) {
+      if (fixed[i] === '\\' && !escaped) {
+        escaped = true
+      } else if (fixed[i] === '"' && !escaped) {
+        openQuotes++
+        escaped = false
+      } else {
+        escaped = false
+      }
+    }
+    
+    // 如果有未配对的大括号，尝试补全
+    if (openBraces > closeBraces) {
+      for (let i = 0; i < openBraces - closeBraces; i++) {
+        fixed += '}'
+      }
+    }
+    
+    // 如果有未配对的引号，尝试补全
+    if (openQuotes % 2 !== 0) {
+      fixed += '"'
+    }
+    
+    // 额外的安全检查：如果字符串以不完整的键值对结束，尝试补全
+    if (fixed.endsWith('": "')) {
+      fixed += '"'
+    } else if (fixed.endsWith('": ')) {
+      fixed += '""'
+    } else if (fixed.endsWith(': "')) {
+      fixed += '"'
+    } else if (fixed.endsWith(': ')) {
+      fixed += '""'
+    }
+    
+    return fixed
+  } catch (error) {
+    console.warn('修复Unicode转义时出错:', error)
+    return jsonString
+  }
+}
+
+// JSON提取函数：从文本中智能提取JSON对象
+const extractJsonFromContent = (text) => {
+  try {
+    // 查找所有可能的JSON对象开始位置
+    const jsonStartPositions = []
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '{') {
+        jsonStartPositions.push(i)
+      }
+    }
+    
+    // 从每个可能的开始位置尝试提取JSON
+    for (const startPos of jsonStartPositions) {
+      let braceCount = 0
+      let inString = false
+      let escaped = false
+      
+      for (let i = startPos; i < text.length; i++) {
+        const char = text[i]
+        
+        if (escaped) {
+          escaped = false
+          continue
+        }
+        
+        if (char === '\\' && inString) {
+          escaped = true
+          continue
+        }
+        
+        if (char === '"' && !escaped) {
+          inString = !inString
+          continue
+        }
+        
+        if (!inString) {
+          if (char === '{') {
+            braceCount++
+          } else if (char === '}') {
+            braceCount--
+            
+            // 找到匹配的结束大括号
+            if (braceCount === 0) {
+              const jsonStr = text.substring(startPos, i + 1)
+              
+              try {
+                const parsed = JSON.parse(jsonStr)
+                // 检查是否是输入请求JSON
+                if (parsed && typeof parsed === 'object' && parsed.status === 'input_required') {
+                  if (settings.value.debugMode) {
+                    console.log('🎯 从AgentChat内容中提取到输入请求JSON:', parsed)
+                  }
+                  return parsed
+                }
+              } catch (e) {
+                // 这个JSON片段解析失败，继续尝试下一个
+                if (settings.value.debugMode) {
+                  console.debug('JSON片段解析失败:', jsonStr.substring(0, 50) + '...')
+                }
+              }
+              break
+            }
+          }
+        }
+      }
+    }
+    
+    // 如果没有找到完整的JSON对象，尝试查找简单的pattern
+    return tryExtractByPatternInChat(text)
+    
+  } catch (error) {
+    console.warn('提取JSON时出错:', error)
+    return null
+  }
+}
+
+// 备用方案：通过正则模式提取（在Chat中使用）
+const tryExtractByPatternInChat = (text) => {
+  try {
+    // 查找包含 "status": "input_required" 的JSON模式
+    const patterns = [
+      // 匹配包含input_required的JSON对象（紧凑格式）
+      /\{\s*"status"\s*:\s*"input_required"[^}]*\}/g,
+      // 匹配更宽泛的JSON对象模式（可能有嵌套）
+      /\{\s*"status"\s*:\s*"input_required"[\s\S]*?\}(?=\s*[^}]|$)/g,
+      // 匹配可能跨行的JSON（更宽泛）
+      /\{\s*[\s\S]*?"status"\s*:\s*"input_required"[\s\S]*?\}/g
+    ]
+    
+    for (const pattern of patterns) {
+      const matches = text.match(pattern)
+      if (matches) {
+        for (const match of matches) {
+          try {
+            // 尝试扩展匹配到完整的JSON
+            const expandedJson = expandToCompleteJsonInChat(text, match)
+            const parsed = JSON.parse(expandedJson)
+            if (parsed && parsed.status === 'input_required') {
+              if (settings.value.debugMode) {
+                console.log('🎯 通过AgentChat模式匹配提取到输入请求JSON:', parsed)
+              }
+              return parsed
+            }
+          } catch (e) {
+            if (settings.value.debugMode) {
+              console.debug('模式匹配JSON解析失败:', match.substring(0, 50) + '...')
+            }
+          }
+        }
+      }
+    }
+    
+    return null
+  } catch (error) {
+    console.warn('模式匹配提取JSON时出错:', error)
+    return null
+  }
+}
+
+// 将部分JSON扩展为完整的JSON（在Chat中使用）
+const expandToCompleteJsonInChat = (fullText, partialJson) => {
+  const startIndex = fullText.indexOf(partialJson)
+  if (startIndex === -1) return partialJson
+  
+  // 向前查找完整的JSON开始
+  let jsonStart = startIndex
+  while (jsonStart > 0 && fullText[jsonStart] !== '{') {
+    jsonStart--
+  }
+  
+  // 向后查找完整的JSON结束
+  let jsonEnd = startIndex + partialJson.length - 1
+  let braceCount = 0
+  let inString = false
+  let escaped = false
+  
+  for (let i = jsonStart; i < fullText.length; i++) {
+    const char = fullText[i]
+    
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    
+    if (char === '\\' && inString) {
+      escaped = true
+      continue
+    }
+    
+    if (char === '"' && !escaped) {
+      inString = !inString
+      continue
+    }
+    
+    if (!inString) {
+      if (char === '{') {
+        braceCount++
+      } else if (char === '}') {
+        braceCount--
+        if (braceCount === 0) {
+          jsonEnd = i
+          break
+        }
+      }
+    }
+  }
+  
+  return fullText.substring(jsonStart, jsonEnd + 1)
+}
 
 // 方法
 const sendMessage = async () => {
@@ -224,8 +544,12 @@ const sendMessage = async () => {
 }
 
 const sendToDifyAPI = async (query) => {
-  if (!settings.value.apiKey || !currentAgent.value?.difyUrl) {
-    ElMessage.error('请先配置API密钥和Dify URL')
+  // 从应用配置或设置中获取API配置
+  const apiKey = currentAgent.value?.apiKey || settings.value.apiKey
+  const apiBase = currentAgent.value?.difyApiUrl || settings.value.apiBase
+  
+  if (!apiKey || !apiBase) {
+    ElMessage.error('请先配置API密钥和API地址')
     return
   }
   
@@ -243,18 +567,19 @@ const sendToDifyAPI = async (query) => {
     
     if (settings.value.debugMode) {
       console.log('🚀 发送请求到Dify API:', {
-        url: `${settings.value.apiBase}/chat-messages`,
-        body: requestBody
+        url: `${apiBase}/chat-messages`,
+        body: requestBody,
+        apiKey: apiKey ? `${apiKey.substring(0, 10)}...` : 'N/A'
       })
     }
     
     // 创建EventSource进行流式请求
-    const url = new URL(`${settings.value.apiBase}/chat-messages`)
+    const url = new URL(`${apiBase}/chat-messages`)
     
     const response = await fetch(url, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${settings.value.apiKey}`,
+        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(requestBody)
@@ -290,13 +615,22 @@ const handleStreamResponse = async (response) => {
   
   messages.value.push(assistantMessage)
   
+  // 用于缓存不完整的数据行
+  let buffer = ''
+  
   try {
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
       
       const chunk = decoder.decode(value, { stream: true })
-      const lines = chunk.split('\n')
+      
+      // 将新数据添加到缓冲区
+      buffer += chunk
+      
+      // 按行分割，保留最后一行（可能不完整）
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || '' // 保留最后一行作为缓冲区
       
       for (const line of lines) {
         if (line.trim() === '') continue
@@ -310,7 +644,47 @@ const handleStreamResponse = async (response) => {
               break
             }
             
-            const data = JSON.parse(jsonData)
+            // 尝试解析JSON，如果失败则跳过这行
+            let data
+            try {
+              data = JSON.parse(jsonData)
+            } catch (jsonError) {
+              // 检查是否是Unicode转义问题
+              if (jsonError.message.includes('Unicode escape')) {
+                console.warn('🔧 检测到Unicode转义问题，尝试修复:', jsonError.message)
+                try {
+                  // 尝试修复不完整的Unicode转义
+                  const fixedJson = fixUnicodeEscape(jsonData)
+                  data = JSON.parse(fixedJson)
+                  console.log('✅ Unicode转义修复成功')
+                } catch (fixError) {
+                  console.warn('❌ Unicode转义修复失败:', fixError)
+                  continue // 跳过这行数据
+                }
+              } else {
+                console.warn('❌ JSON解析失败:', jsonError.message)
+                console.warn('❌ 原始数据:', jsonData)
+                // 尝试基本的修复
+                try {
+                  // 如果数据被截断或包含特殊字符，尝试修复
+                  let fixedJson = jsonData
+                  // 处理可能的截断情况
+                  if (!fixedJson.endsWith('}')) {
+                    const openBraces = (fixedJson.match(/\{/g) || []).length
+                    const closeBraces = (fixedJson.match(/\}/g) || []).length
+                    for (let i = 0; i < openBraces - closeBraces; i++) {
+                      fixedJson += '}'
+                    }
+                  }
+                  data = JSON.parse(fixedJson)
+                  console.log('✅ JSON修复成功')
+                } catch (fixError) {
+                  console.warn('❌ JSON修复失败，跳过此数据:', fixError)
+                  continue // 跳过这行数据
+                }
+              }
+            }
+            
             await handleDifyEvent(data, assistantMessage)
           }
         } catch (parseError) {
@@ -318,12 +692,58 @@ const handleStreamResponse = async (response) => {
         }
       }
     }
+    
+    // 处理缓冲区中剩余的数据
+    if (buffer.trim()) {
+      try {
+        if (buffer.startsWith('data: ')) {
+          const jsonData = buffer.substring(6).trim()
+          if (jsonData && jsonData !== '[DONE]') {
+            let data
+            try {
+              data = JSON.parse(jsonData)
+            } catch (jsonError) {
+              if (jsonError.message.includes('Unicode escape')) {
+                console.warn('🔧 缓冲区数据Unicode转义问题，尝试修复:', jsonError.message)
+                try {
+                  const fixedJson = fixUnicodeEscape(jsonData)
+                  data = JSON.parse(fixedJson)
+                  console.log('✅ 缓冲区数据Unicode转义修复成功')
+                } catch (fixError) {
+                  console.warn('❌ 缓冲区数据Unicode转义修复失败:', fixError)
+                }
+              } else {
+                console.warn('❌ 缓冲区数据JSON解析失败:', jsonError.message)
+              }
+            }
+            
+            if (data) {
+              await handleDifyEvent(data, assistantMessage)
+            }
+          }
+        }
+      } catch (bufferError) {
+        console.warn('处理缓冲区数据失败:', bufferError)
+      }
+    }
   } catch (error) {
     console.error('流式响应处理失败:', error)
     assistantMessage.content += '\n\n[错误: 响应处理失败]'
+    
+    // 错误时也需要触发响应式更新
+    const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+    if (messageIndex !== -1) {
+      messages.value[messageIndex] = { ...assistantMessage }
+    }
   } finally {
     assistantMessage.isStreaming = false
     lastAssistantMessage.value = assistantMessage
+    
+    // 最终状态的响应式更新
+    const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+    if (messageIndex !== -1) {
+      messages.value[messageIndex] = { ...assistantMessage }
+    }
     
     // 分析Answer并触发动态渲染
     if (settings.value.enableDynamicRender) {
@@ -335,17 +755,51 @@ const handleStreamResponse = async (response) => {
 }
 
 const handleDifyEvent = async (data, assistantMessage) => {
-  if (settings.value.debugMode) {
-    console.log('📨 Dify事件:', data)
-  }
+  try {
+    if (settings.value.debugMode) {
+      console.log('📨 Dify事件:', data)
+    }
+    
+    // 确保data是有效的对象
+    if (!data || typeof data !== 'object') {
+      console.warn('❌ 无效的事件数据:', data)
+      return
+    }
+    
+    // 确保事件类型存在
+    if (!data.event) {
+      console.warn('❌ 事件数据缺少event字段:', data)
+      return
+    }
+    
+    // 确保assistantMessage存在
+    if (!assistantMessage) {
+      console.warn('❌ assistantMessage不存在')
+      return
+    }
   
   switch (data.event) {
     case 'message':
       // 完整消息
       if (data.answer) {
-        assistantMessage.content = data.answer
+        assistantMessage.content += data.answer
         currentConversationId.value = data.conversation_id
         currentMessageId.value = data.message_id
+        
+        // 强制触发Vue响应式更新
+        const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (messageIndex !== -1) {
+          messages.value[messageIndex] = { ...assistantMessage }
+        }
+        
+        // 调试模式下显示消息内容
+        if (settings.value.debugMode) {
+          console.log('📨 完整消息内容:', data.answer)
+        }
+        
+        // 实时更新UI
+        await nextTick()
+        scrollToBottom()
       }
       break
       
@@ -356,6 +810,17 @@ const handleDifyEvent = async (data, assistantMessage) => {
         currentConversationId.value = data.conversation_id
         currentMessageId.value = data.message_id
         
+        // 强制触发Vue响应式更新
+        const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (messageIndex !== -1) {
+          messages.value[messageIndex] = { ...assistantMessage }
+        }
+        
+        // 调试模式下显示流式内容
+        if (settings.value.debugMode) {
+          console.log('🔄 流式内容更新:', data.answer)
+        }
+        
         // 实时更新UI
         await nextTick()
         scrollToBottom()
@@ -364,13 +829,79 @@ const handleDifyEvent = async (data, assistantMessage) => {
       
     case 'message_file':
       // 文件消息
+      if (data.file) {
+        assistantMessage.content += `\n<div class="file-message">📁 文件: ${data.file.filename || '未知文件'}</div>\n`
+        
+        // 强制触发Vue响应式更新
+        const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (messageIndex !== -1) {
+          messages.value[messageIndex] = { ...assistantMessage }
+        }
+        
+        await nextTick()
+        scrollToBottom()
+      }
       console.log('文件消息:', data)
       break
       
     case 'agent_thought':
-      // Agent思考过程
+      // Agent思考过程 - 在页面上显示
+      if (data.thought) {
+        assistantMessage.content += `\n<div class="thought-message">💭 思考: ${data.thought}</div>\n`
+        
+        // 强制触发Vue响应式更新
+        const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (messageIndex !== -1) {
+          messages.value[messageIndex] = { ...assistantMessage }
+        }
+        
+        await nextTick()
+        scrollToBottom()
+      }
+      
+      // 检查是否有tool_input字段包含输入请求
+      if (data.tool_input) {
+        try {
+          // 尝试解析tool_input中的JSON
+          let toolInput
+          if (typeof data.tool_input === 'string') {
+            toolInput = JSON.parse(data.tool_input)
+          } else {
+            toolInput = data.tool_input
+          }
+          
+          // 检查是否包含input_required状态
+          if (toolInput && typeof toolInput === 'object') {
+            for (const key in toolInput) {
+              const value = toolInput[key]
+              if (value && value.status === 'input_required') {
+                console.log('🎯 在tool_input中检测到输入请求:', value)
+                // 将输入请求添加到消息内容中，让analyzeAnswerType能够识别
+                assistantMessage.content += `\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`
+                
+                // 强制触发Vue响应式更新
+                const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+                if (messageIndex !== -1) {
+                  messages.value[messageIndex] = { ...assistantMessage }
+                }
+                
+                await nextTick()
+                scrollToBottom()
+                break
+              }
+            }
+          }
+        } catch (toolInputError) {
+          console.warn('解析tool_input失败:', toolInputError, data.tool_input)
+        }
+      }
+      
+      // 调试模式下也保留控制台日志
       if (settings.value.debugMode) {
         console.log('🤔 Agent思考:', data.thought)
+        if (data.tool_input) {
+          console.log('🔧 Tool输入:', data.tool_input)
+        }
       }
       break
       
@@ -378,6 +909,15 @@ const handleDifyEvent = async (data, assistantMessage) => {
       // 消息替换
       if (data.answer) {
         assistantMessage.content = data.answer
+        
+        // 强制触发Vue响应式更新
+        const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (messageIndex !== -1) {
+          messages.value[messageIndex] = { ...assistantMessage }
+        }
+        
+        await nextTick()
+        scrollToBottom()
       }
       break
       
@@ -385,6 +925,15 @@ const handleDifyEvent = async (data, assistantMessage) => {
       // 错误处理
       console.error('Dify API错误:', data)
       assistantMessage.content += '\n\n[错误: ' + (data.message || '未知错误') + ']'
+      
+      // 强制触发Vue响应式更新
+      const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+      if (messageIndex !== -1) {
+        messages.value[messageIndex] = { ...assistantMessage }
+      }
+      
+      await nextTick()
+      scrollToBottom()
       break
       
     case 'message_end':
@@ -400,10 +949,60 @@ const handleDifyEvent = async (data, assistantMessage) => {
         console.log('未处理的事件类型:', data.event, data)
       }
   }
+  } catch (error) {
+    console.error('处理Dify事件时出错:', error)
+    console.error('事件数据:', data)
+    // 不要让错误中断整个流程
+  }
 }
 
 const analyzeAnswerType = (content) => {
   if (!content) return 'default'
+  
+  // 检查是否包含输入请求JSON
+  try {
+    // 1. 查找JSON代码块
+    const jsonCodeBlock = content.match(/```json\s*([\s\S]*?)\s*```/) || 
+                         content.match(/```\s*([\s\S]*?)\s*```/)
+    
+    if (jsonCodeBlock) {
+      try {
+        const parsed = JSON.parse(jsonCodeBlock[1])
+        if (parsed.status === 'input_required') {
+          return 'input'
+        }
+      } catch (e) {
+        console.debug('代码块JSON解析失败:', e)
+      }
+    }
+    
+    // 2. 尝试直接解析整个内容（如果是纯JSON）
+    try {
+      const parsed = JSON.parse(content)
+      if (parsed.status === 'input_required') {
+        return 'input'
+      }
+    } catch (e) {
+      // 整个内容不是JSON，继续尝试提取JSON片段
+    }
+    
+    // 3. 智能提取文本中的JSON对象
+    const extractedJson = extractJsonFromContent(content)
+    if (extractedJson && extractedJson.status === 'input_required') {
+      return 'input'
+    }
+    
+  } catch (e) {
+    // 不是JSON格式，继续其他类型检查
+  }
+  
+  // 检查输入请求的文本标识
+  if (content.includes('input_required') || 
+      content.includes('请填写') || 
+      content.includes('需要输入') ||
+      /input.*required/i.test(content)) {
+    return 'input'
+  }
   
   // 基于内容分析渲染类型
   if (content.includes('```chart') || content.includes('数据图表') || /图表|chart/i.test(content)) {
@@ -433,9 +1032,13 @@ const analyzeAndRender = (message) => {
   // 解析Answer中的特定格式，提取渲染数据
   const content = message.content
   
+  // 分析内容类型，判断是否需要特殊渲染
+  const answerType = analyzeAnswerType(content)
+  
   // 尝试提取结构化数据
   const codeBlockRegex = /```(\w+)\n([\s\S]*?)```/g
   let match
+  let hasStructuredData = false
   
   while ((match = codeBlockRegex.exec(content)) !== null) {
     const [, type, data] = match
@@ -443,10 +1046,13 @@ const analyzeAndRender = (message) => {
     try {
       if (type === 'json') {
         currentRenderData.value = JSON.parse(data)
+        hasStructuredData = true
       } else if (type === 'chart') {
         currentRenderData.value = { type: 'chart', config: JSON.parse(data) }
+        hasStructuredData = true
       } else if (type === 'table') {
         currentRenderData.value = { type: 'table', config: JSON.parse(data) }
+        hasStructuredData = true
       }
     } catch (e) {
       console.warn('解析渲染数据失败:', e)
@@ -458,14 +1064,84 @@ const analyzeAndRender = (message) => {
     currentRenderData.value = {
       type: 'default',
       content: content,
-      analysis: analyzeAnswerType(content)
+      analysis: answerType
+    }
+  }
+  
+  // 如果内容需要特殊渲染（非默认类型），自动显示动态面板
+  if (settings.value.enableDynamicRender && 
+      (answerType !== 'default' || hasStructuredData)) {
+    showDynamicPanel.value = true
+    
+    if (settings.value.debugMode) {
+      console.log('🎨 自动显示动态面板，渲染类型:', answerType)
     }
   }
 }
 
-const handleDynamicAction = (action) => {
+const handleDynamicAction = async (action) => {
   console.log('动态渲染动作:', action)
-  // 处理来自动态渲染组件的动作
+  
+  try {
+    if (action.type === 'submit_form') {
+      // 处理表单提交
+      await handleFormSubmit(action.data)
+    } else {
+      // 处理其他动作
+      console.log('处理其他动态渲染动作:', action)
+    }
+  } catch (error) {
+    console.error('处理动态渲染动作失败:', error)
+    ElMessage.error('操作失败: ' + error.message)
+  }
+}
+
+const handleFormSubmit = async (submitData) => {
+  console.log('📤 处理表单提交:', submitData)
+  
+  // 构建表单提交的消息内容
+  const formSummary = Object.entries(submitData.form_data)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join('\n')
+  
+  const submitMessage = `表单提交:\n${formSummary}`
+  
+  // 创建用户消息显示表单提交内容
+  const userMessage = {
+    id: 'user-form-' + Date.now(),
+    content: submitMessage,
+    isUser: true,
+    timestamp: new Date().toISOString(),
+    isFormSubmit: true,
+    formData: submitData.form_data
+  }
+  
+  messages.value.push(userMessage)
+  scrollToBottom()
+  
+  // 将表单数据发送给 Agent API
+  try {
+    // 构建API请求，将表单数据作为查询内容
+    const query = `用户提交了表单数据：\n${JSON.stringify(submitData.form_data, null, 2)}\n\n请根据这些信息继续回答。`
+    
+    await sendToDifyAPI(query)
+    
+  } catch (error) {
+    console.error('发送表单数据失败:', error)
+    ElMessage.error('表单提交失败: ' + error.message)
+    
+    // 添加错误消息
+    const errorMessage = {
+      id: 'error-' + Date.now(),
+      content: '表单提交失败，请稍后重试。',
+      isUser: false,
+      timestamp: new Date().toISOString(),
+      isError: true
+    }
+    
+    messages.value.push(errorMessage)
+    scrollToBottom()
+  }
 }
 
 const formatMessage = (content) => {
@@ -495,11 +1171,31 @@ const clearConversation = () => {
   currentMessageId.value = null
   lastAssistantMessage.value = null
   currentRenderData.value = null
+  
+  // 隐藏动态面板
+  showDynamicPanel.value = false
+  
+  // 重新添加欢迎消息
+  setTimeout(() => {
+    addWelcomeMessage()
+  }, 100)
+  
   ElMessage.success('对话已清空')
 }
 
 const toggleDynamicPanel = () => {
   showDynamicPanel.value = !showDynamicPanel.value
+  
+  // 提供用户反馈
+  if (showDynamicPanel.value) {
+    if (settings.value.debugMode) {
+      console.log('🎨 手动显示动态面板')
+    }
+  } else {
+    if (settings.value.debugMode) {
+      console.log('🎨 手动隐藏动态面板')
+    }
+  }
 }
 
 const saveSettings = () => {
@@ -536,6 +1232,9 @@ onMounted(async () => {
       return
     }
     
+    // 添加欢迎消息
+    addWelcomeMessage()
+    
     console.log('✅ Agent加载成功:', currentAgent.value)
     
   } catch (error) {
@@ -543,6 +1242,34 @@ onMounted(async () => {
     ElMessage.error('初始化失败')
   }
 })
+
+// 添加欢迎消息
+const addWelcomeMessage = () => {
+  const welcomeMessage = {
+    id: 'welcome-' + Date.now(),
+    content: `👋 您好！我是 ${currentAgent.value?.name || 'AI助手'}。
+
+${currentAgent.value?.description || '我可以帮助您解答问题、提供建议和完成各种任务。'}
+
+请告诉我您需要什么帮助，我会尽力为您提供准确和有用的回答。`,
+    isUser: false,
+    timestamp: new Date().toISOString(),
+    isStreaming: false
+  }
+  
+  messages.value.push(welcomeMessage)
+  
+  // 滚动到底部
+  setTimeout(() => {
+    scrollToBottom()
+  }, 100)
+}
+
+const maskApiKey = (apiKey) => {
+  if (!apiKey) return 'N/A'
+  if (apiKey.length <= 10) return apiKey
+  return `${apiKey.substring(0, 6)}...${apiKey.substring(apiKey.length - 4)}`
+}
 
 onUnmounted(() => {
   if (eventSource.value) {
@@ -556,14 +1283,16 @@ onUnmounted(() => {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #f5f7fa;
+  background: #f8f9fa;
+  color: #1f2937;
 }
 
 // 头部样式
 .chat-header {
-  background: white;
-  border-bottom: 1px solid #e4e7ed;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
   flex-shrink: 0;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
   .header-content {
     display: flex;
@@ -582,23 +1311,25 @@ onUnmounted(() => {
         width: 3rem;
         height: 3rem;
         border-radius: 50%;
-        background: var(--el-color-primary);
-        color: white;
+        background: #f3f4f6;
+        color: #374151;
         display: flex;
         align-items: center;
         justify-content: center;
         font-size: 1.5rem;
+        border: 2px solid #d1d5db;
       }
 
       .agent-details {
         h3 {
           margin: 0 0 0.25rem 0;
-          color: #333;
+          color: #1f2937;
+          font-weight: 600;
         }
 
         p {
           margin: 0;
-          color: #666;
+          color: #6b7280;
           font-size: 0.9rem;
         }
       }
@@ -616,6 +1347,7 @@ onUnmounted(() => {
   flex: 1;
   overflow: hidden;
   padding: 1rem 0;
+  height: calc(100vh - 100px); // 减去header高度，约100px（包括padding和border）
 
   .chat-layout {
     display: flex;
@@ -627,11 +1359,13 @@ onUnmounted(() => {
 // A部分：聊天区域
 .chat-section {
   flex: 1;
-  background: white;
-  border-radius: 8px;
+  background: #ffffff;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
   &.full-width {
     flex: 1;
@@ -639,49 +1373,267 @@ onUnmounted(() => {
 
   .chat-messages {
     flex: 1;
+    min-height: 0; // 移除固定最小高度
     overflow-y: auto;
     padding: 1rem;
+    background: #f9fafb;
     
-    .message-item {
-      margin-bottom: 1rem;
-
-      &.user-message {
-        .message-content {
-          background: var(--el-color-primary);
-          color: white;
-          margin-left: 20%;
-          border-radius: 18px 18px 4px 18px;
-        }
+    // 自定义滚动条样式
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+    
+    &::-webkit-scrollbar-track {
+      background: #f3f4f6;
+      border-radius: 3px;
+    }
+    
+    &::-webkit-scrollbar-thumb {
+      background: #d1d5db;
+      border-radius: 3px;
+      
+      &:hover {
+        background: #9ca3af;
       }
-
-      &.assistant-message {
-        .message-content {
-          background: #f5f7fa;
-          margin-right: 20%;
-          border-radius: 18px 18px 18px 4px;
+    }
+    
+          .message-item {
+        margin-bottom: 0.75rem;
+        display: flex;
+        align-items: flex-end;
+        animation: slideInUp 0.3s ease-out;
+      
+              &.user-message {
+          flex-direction: row-reverse;
+          
+          .message-avatar {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: #3b82f6;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-left: 8px;
+            flex-shrink: 0;
+            border: 1px solid #3b82f6;
+          }
+          
+          .message-wrapper {
+            max-width: 70%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+          }
+          
+          .message-content {
+            background: #3b82f6;
+            color: #ffffff;
+            border-radius: 20px 20px 5px 20px;
+            padding: 12px 16px;
+            margin-bottom: 4px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            position: relative;
+            
+            &::before {
+              content: '';
+              position: absolute;
+              bottom: -2px;
+              right: -8px;
+              width: 20px;
+              height: 20px;
+              background: #3b82f6;
+              border-radius: 0 0 20px 0;
+              transform: rotate(45deg);
+              z-index: -1;
+            }
+          }
         }
-      }
+
+              &.assistant-message {
+          flex-direction: row;
+          
+          .message-avatar {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: #f3f4f6;
+            color: #374151;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-right: 8px;
+            flex-shrink: 0;
+            border: 1px solid #d1d5db;
+          }
+          
+          .message-wrapper {
+            max-width: 70%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+          }
+          
+          .message-content {
+            background: #ffffff;
+            color: #1f2937;
+            border-radius: 20px 20px 20px 5px;
+            padding: 12px 16px;
+            margin-bottom: 4px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            border: 1px solid #e5e7eb;
+            position: relative;
+            
+            &::before {
+              content: '';
+              position: absolute;
+              bottom: -2px;
+              left: -8px;
+              width: 20px;
+              height: 20px;
+              background: #ffffff;
+              border-radius: 0 0 0 20px;
+              transform: rotate(-45deg);
+              z-index: -1;
+            }
+            
+            // 表单提交消息样式
+            &.form-submit-message {
+              background: #f0fdf4;
+              border-color: #10b981;
+              color: #065f46;
+              
+              &::before {
+                background: #f0fdf4;
+              }
+              
+              .form-data-preview {
+                margin-top: 8px;
+                padding: 8px;
+                background: #ecfdf5;
+                border-radius: 6px;
+                border: 1px solid #d1fae5;
+                
+                .form-data-header {
+                  font-size: 12px;
+                  font-weight: 600;
+                  color: #059669;
+                  margin-bottom: 6px;
+                }
+                
+                .form-data-content {
+                  .form-data-item {
+                    display: flex;
+                    justify-content: space-between;
+                    padding: 2px 0;
+                    font-size: 12px;
+                    
+                    .data-key {
+                      font-weight: 500;
+                      color: #047857;
+                    }
+                    
+                    .data-value {
+                      color: #065f46;
+                      max-width: 60%;
+                      word-break: break-word;
+                    }
+                  }
+                }
+              }
+            }
+            
+            // 错误消息样式
+            &.error-message {
+              background: #fef2f2;
+              border-color: #ef4444;
+              color: #7f1d1d;
+              
+              &::before {
+                background: #fef2f2;
+              }
+            }
+          }
+        }
 
       .message-content {
-        padding: 1rem;
-        max-width: 80%;
-
         .message-text {
-          margin-bottom: 0.5rem;
-          line-height: 1.5;
+          margin: 0;
+          line-height: 1.4;
+          font-size: 15px;
+          word-wrap: break-word;
+          
+          // 特殊消息类型样式
+          :deep(.system-message) {
+            background: #f3f4f6;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            padding: 6px 10px;
+            margin: 8px 0;
+            font-size: 12px;
+            color: #6b7280;
+            font-family: 'JetBrains Mono', 'Courier New', monospace;
+          }
+          
+          :deep(.thought-message) {
+            background: #eff6ff;
+            border: 1px solid #3b82f6;
+            border-radius: 8px;
+            padding: 6px 10px;
+            margin: 8px 0;
+            font-size: 13px;
+            color: #1d4ed8;
+            font-style: italic;
+          }
+          
+          :deep(.file-message) {
+            background: #f0fdf4;
+            border: 1px solid #10b981;
+            border-radius: 8px;
+            padding: 6px 10px;
+            margin: 8px 0;
+            font-size: 13px;
+            color: #059669;
+          }
+        }
+      }
+      
+      .message-meta {
+        font-size: 11px;
+        color: #9ca3af;
+        margin: 0 8px;
+        
+        .message-time {
+          font-weight: 500;
         }
 
-        .message-meta {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          font-size: 0.8rem;
-          opacity: 0.7;
-
-          .streaming-indicator {
-            color: var(--el-color-primary);
-            font-weight: 500;
-          }
+        .streaming-indicator {
+          color: #3b82f6;
+          font-weight: 600;
+          animation: pulse 2s infinite;
+        }
+        
+        .form-submit-indicator {
+          color: #10b981;
+          font-weight: 600;
+          background: #f0fdf4;
+          padding: 2px 6px;
+          border-radius: 4px;
+          font-size: 10px;
+        }
+        
+        .error-indicator {
+          color: #ef4444;
+          font-weight: 600;
+          background: #fef2f2;
+          padding: 2px 6px;
+          border-radius: 4px;
+          font-size: 10px;
         }
       }
     }
@@ -689,48 +1641,138 @@ onUnmounted(() => {
     .typing-indicator {
       display: flex;
       align-items: center;
-      padding: 1rem;
-      margin-right: 20%;
-
-      .typing-dots {
+      margin-bottom: 1rem;
+      
+      .message-avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: #f3f4f6;
+        color: #374151;
         display: flex;
-        gap: 0.25rem;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.8rem;
+        font-weight: 600;
+        margin-right: 8px;
+        flex-shrink: 0;
+        border: 1px solid #d1d5db;
+      }
+      
+      .typing-content {
+        background: #ffffff;
+        border-radius: 20px 20px 20px 5px;
+        padding: 12px 16px;
+        border: 1px solid #e5e7eb;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        
+        .typing-dots {
+          display: flex;
+          gap: 4px;
+          align-items: center;
 
-        span {
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          background: #ccc;
-          animation: typing 1.4s infinite;
+          span {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #9ca3af;
+            animation: typing 1.4s infinite;
 
-          &:nth-child(1) { animation-delay: 0ms; }
-          &:nth-child(2) { animation-delay: 200ms; }
-          &:nth-child(3) { animation-delay: 400ms; }
+            &:nth-child(1) { animation-delay: 0ms; }
+            &:nth-child(2) { animation-delay: 200ms; }
+            &:nth-child(3) { animation-delay: 400ms; }
+          }
         }
       }
     }
   }
 
   .chat-input-area {
-    border-top: 1px solid #e4e7ed;
+    background: #ffffff;
+    border-top: 1px solid #e5e7eb;
     padding: 1rem;
+    flex-shrink: 0; // 确保输入区域不会被压缩
 
     .input-wrapper {
       display: flex;
-      gap: 1rem;
+      gap: 0.5rem;
       align-items: flex-end;
+      background: #f9fafb;
+      border-radius: 22px;
+      padding: 8px 12px;
+      border: 1px solid #d1d5db;
+      transition: border-color 0.2s ease;
+      
+      &:focus-within {
+        border-color: #3b82f6;
+      }
       
       .message-input {
         flex: 1;
         
-        :deep(.el-textarea__inner) {
-          resize: none;
+        :deep(.el-textarea) {
+          background: transparent;
+          border: none;
+          box-shadow: none;
+          
+          .el-textarea__inner {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            resize: none;
+            font-size: 16px;
+            line-height: 1.4;
+            color: #1f2937;
+            padding: 8px 0;
+            min-height: 20px;
+            
+            &:focus {
+              border: none;
+              box-shadow: none;
+            }
+            
+            &::placeholder {
+              color: #9ca3af;
+            }
+          }
         }
       }
       
       .send-button {
         flex-shrink: 0;
-        height: 40px;
+        width: 32px;
+        height: 32px;
+        min-height: 32px;
+        border-radius: 50%;
+        background: #3b82f6;
+        border: none;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        transition: all 0.2s ease;
+        
+        &:hover {
+          transform: scale(1.05);
+          background: #2563eb;
+        }
+        
+        &:active {
+          transform: scale(0.95);
+        }
+        
+        &:disabled {
+          background: #374151;
+          color: #6b7280;
+          transform: none;
+        }
+        
+        .el-loading-spinner {
+          font-size: 12px;
+        }
       }
     }
   }
@@ -739,22 +1781,54 @@ onUnmounted(() => {
 // B部分：动态渲染面板
 .dynamic-panel {
   width: 400px;
-  background: white;
-  border-radius: 8px;
+  background: #ffffff;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
   .panel-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     padding: 1rem;
-    border-bottom: 1px solid #e4e7ed;
+    border-bottom: 1px solid #e5e7eb;
+    background: #f9fafb;
+    color: #1f2937;
 
     h4 {
       margin: 0;
-      color: #333;
+      color: #1f2937;
+      font-weight: 600;
+    }
+    
+    .panel-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      
+      .panel-status {
+        font-size: 0.75rem;
+        color: #6b7280;
+        background: #f3f4f6;
+        padding: 0.25rem 0.5rem;
+        border-radius: 4px;
+        font-family: 'Courier New', monospace;
+      }
+      
+      .el-button {
+        color: #6b7280;
+        border: none;
+        background: #f3f4f6;
+        border-radius: 6px;
+        
+        &:hover {
+          background: #e5e7eb;
+          color: #374151;
+        }
+      }
     }
   }
 
@@ -762,6 +1836,26 @@ onUnmounted(() => {
     flex: 1;
     overflow-y: auto;
     padding: 1rem;
+    background: #f9fafb;
+    
+    // 自定义滚动条
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+    
+    &::-webkit-scrollbar-track {
+      background: #f3f4f6;
+      border-radius: 3px;
+    }
+    
+    &::-webkit-scrollbar-thumb {
+      background: #d1d5db;
+      border-radius: 3px;
+      
+      &:hover {
+        background: #9ca3af;
+      }
+    }
   }
 }
 
@@ -769,26 +1863,164 @@ onUnmounted(() => {
 @keyframes typing {
   0%, 60%, 100% {
     transform: translateY(0);
+    opacity: 0.4;
   }
   30% {
     transform: translateY(-10px);
+    opacity: 1;
+  }
+}
+
+@keyframes pulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.5; }
+  100% { opacity: 1; }
+}
+
+@keyframes slideInUp {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
   }
 }
 
 // 响应式设计
 @media (max-width: 768px) {
+  .agent-chat-container {
+    background: #f8f9fa;
+  }
+  
+  .chat-main {
+    padding: 0.5rem 0;
+  }
+  
   .chat-layout {
     flex-direction: column;
+    gap: 0.5rem;
   }
   
   .dynamic-panel {
     width: 100%;
     height: 300px;
+    order: 2;
   }
   
   .chat-section {
+    order: 1;
+    
     &.full-width {
-      height: calc(100vh - 200px);
+      height: calc(100vh - 160px);
+    }
+    
+    .chat-messages {
+      min-height: 0;
+      padding: 0.5rem;
+    }
+    
+    .message-item {
+      .message-wrapper {
+        max-width: 85% !important;
+      }
+      
+      .message-content {
+        padding: 10px 14px;
+        font-size: 14px;
+      }
+      
+      .message-avatar {
+        width: 24px !important;
+        height: 24px !important;
+        font-size: 0.7rem;
+      }
+      
+      .message-meta {
+        font-size: 10px;
+        margin: 0 6px;
+      }
+    }
+    
+    .chat-input-area {
+      padding: 0.5rem;
+      
+      .input-wrapper {
+        padding: 6px 10px;
+        
+        .message-input {
+          :deep(.el-textarea__inner) {
+            font-size: 14px;
+            min-height: 18px;
+          }
+        }
+        
+        .send-button {
+          width: 28px;
+          height: 28px;
+          min-height: 28px;
+          font-size: 12px;
+        }
+      }
+    }
+  }
+  
+  .chat-header {
+    .container {
+      padding: 0 1rem;
+    }
+    
+    .header-content {
+      .agent-info {
+        margin: 0 1rem;
+        
+        .agent-avatar {
+          width: 2.5rem;
+          height: 2.5rem;
+          font-size: 1.2rem;
+        }
+        
+        .agent-details {
+          h3 {
+            font-size: 1.1rem;
+          }
+          
+          p {
+            font-size: 0.8rem;
+          }
+        }
+      }
+    }
+  }
+}
+
+// 设置对话框样式
+:deep(.el-dialog) {
+  .app-config-info {
+    margin-bottom: 1rem;
+    
+    .config-details {
+      p {
+        margin: 0.5rem 0;
+        font-size: 0.9rem;
+        
+        strong {
+          color: #1f2937;
+        }
+      }
+    }
+  }
+  
+  .personal-settings {
+    .form-help {
+      font-size: 0.8rem;
+      color: #6b7280;
+      margin-top: 0.25rem;
+    }
+    
+    .el-divider {
+      margin: 1rem 0;
     }
   }
 }

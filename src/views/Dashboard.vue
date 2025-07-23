@@ -182,7 +182,22 @@ const handleTabClick = () => {
 }
 
 const openAgent = (agent) => {
-  router.push(`/agent/${agent.id}`)
+  console.log('🎯 Dashboard: 打开应用', agent)
+  
+  // 根据应用配置决定进入不同的页面
+  if (agent.integrationType === 'api' || agent.apiKey) {
+    // API模式：有API密钥等信息，进入AgentChat.vue
+    console.log('📱 Dashboard: 进入API模式聊天页面')
+    router.push(`/agent/${agent.id}`)
+  } else if (agent.integrationType === 'iframe' || agent.difyUrl) {
+    // 嵌入模式：有difyUrl，进入DifyChat.vue
+    console.log('🌐 Dashboard: 进入嵌入模式聊天页面')
+    router.push(`/dify/${agent.id}`)
+  } else {
+    // 未配置或配置不完整
+    console.warn('⚠️ Dashboard: 应用配置不完整', agent)
+    ElMessage.warning('应用配置不完整，请联系管理员')
+  }
 }
 
 const fetchUserAgents = async () => {
@@ -226,16 +241,18 @@ onMounted(async () => {
 <style scoped lang="scss">
 .dashboard-page {
   min-height: 100vh;
-  background: #f5f7fa;
+  background: #f8f9fa;
+  color: #1f2937;
 }
 
 // 头部导航
 .dashboard-header {
-  background: white;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
   position: sticky;
   top: 0;
   z-index: 100;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
   .header-content {
     display: flex;
@@ -245,8 +262,9 @@ onMounted(async () => {
 
     .logo h2 {
       margin: 0;
-      color: var(--primary-color);
+      color: #3b82f6;
       font-size: 1.5rem;
+      font-weight: 700;
     }
 
     .user-dropdown {
@@ -259,12 +277,12 @@ onMounted(async () => {
       transition: background-color 0.3s;
 
       &:hover {
-        background-color: #f5f7fa;
+        background-color: #f3f4f6;
       }
 
       .username {
         font-weight: 500;
-        color: #333;
+        color: #1f2937;
       }
     }
   }
@@ -282,12 +300,13 @@ onMounted(async () => {
 
   h1 {
     font-size: 2.5rem;
-    color: #333;
+    color: #1f2937;
     margin-bottom: 0.5rem;
+    font-weight: 700;
   }
 
   p {
-    color: #666;
+    color: #6b7280;
     font-size: 1.1rem;
   }
 }
@@ -300,17 +319,20 @@ onMounted(async () => {
   margin-bottom: 2rem;
 
   .stat-card {
-    background: white;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
     border-radius: 12px;
     padding: 1.5rem;
     display: flex;
     align-items: center;
     gap: 1rem;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-    transition: transform 0.3s ease;
+    transition: all 0.3s ease;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
     &:hover {
       transform: translateY(-2px);
+      border-color: #3b82f6;
+      box-shadow: 0 4px 20px rgba(59, 130, 246, 0.15);
     }
 
     .stat-icon {
@@ -321,12 +343,12 @@ onMounted(async () => {
       .stat-number {
         font-size: 2rem;
         font-weight: 700;
-        color: var(--primary-color);
+        color: #3b82f6;
         margin-bottom: 0.25rem;
       }
 
       .stat-label {
-        color: #666;
+        color: #6b7280;
         font-size: 0.9rem;
       }
     }
@@ -342,10 +364,27 @@ onMounted(async () => {
   }
 
   :deep(.el-tabs__nav-wrap) {
-    background: white;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
     border-radius: 8px;
     padding: 0.5rem;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
+  }
+  
+  :deep(.el-tabs__item) {
+    color: #6b7280;
+    
+    &.is-active {
+      color: #3b82f6;
+    }
+    
+    &:hover {
+      color: #1f2937;
+    }
+  }
+  
+  :deep(.el-tabs__active-bar) {
+    background-color: #3b82f6;
   }
 }
 
@@ -359,16 +398,18 @@ onMounted(async () => {
   }
 
   .agent-card {
-    background: white;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
     border-radius: 12px;
     padding: 1.5rem;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
     transition: all 0.3s ease;
     cursor: pointer;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
     &:hover {
       transform: translateY(-3px);
-      box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+      border-color: #3b82f6;
+      box-shadow: 0 8px 25px rgba(59, 130, 246, 0.15);
     }
 
     .card-header {
@@ -387,12 +428,13 @@ onMounted(async () => {
         h3 {
           margin: 0 0 0.5rem 0;
           font-size: 1.25rem;
-          color: #333;
+          color: #1f2937;
+          font-weight: 600;
         }
 
         p {
           margin: 0;
-          color: #666;
+          color: #6b7280;
           font-size: 0.9rem;
           line-height: 1.4;
           display: -webkit-box;
@@ -411,6 +453,13 @@ onMounted(async () => {
       .card-actions {
         .el-button {
           padding: 0.5rem 1rem;
+          background: #3b82f6;
+          border-color: #3b82f6;
+          
+          &:hover {
+            background: #2563eb;
+            border-color: #2563eb;
+          }
         }
       }
     }
@@ -421,7 +470,7 @@ onMounted(async () => {
 .empty-state {
   text-align: center;
   padding: 3rem;
-  color: #666;
+  color: #6b7280;
 
   .empty-icon {
     font-size: 4rem;
@@ -430,7 +479,7 @@ onMounted(async () => {
 
   h3 {
     margin-bottom: 0.5rem;
-    color: #333;
+    color: #1f2937;
   }
 }
 
@@ -438,7 +487,8 @@ onMounted(async () => {
 .recent-section {
   h2 {
     margin-bottom: 1rem;
-    color: #333;
+    color: #1f2937;
+    font-weight: 600;
   }
 
   .recent-list {
@@ -451,15 +501,19 @@ onMounted(async () => {
       display: flex;
       align-items: center;
       gap: 0.75rem;
-      background: white;
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
       padding: 1rem;
       border-radius: 8px;
       min-width: 200px;
       cursor: pointer;
-      transition: transform 0.3s ease;
+      transition: all 0.3s ease;
+      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
 
       &:hover {
         transform: translateY(-2px);
+        border-color: #3b82f6;
+        box-shadow: 0 4px 20px rgba(59, 130, 246, 0.15);
       }
 
       .recent-icon {
@@ -470,12 +524,13 @@ onMounted(async () => {
         h4 {
           margin: 0 0 0.25rem 0;
           font-size: 1rem;
-          color: #333;
+          color: #1f2937;
+          font-weight: 500;
         }
 
         .recent-time {
           font-size: 0.85rem;
-          color: #999;
+          color: #6b7280;
         }
       }
     }

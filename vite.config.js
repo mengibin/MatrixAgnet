@@ -16,7 +16,7 @@ export default defineConfig({
     proxy: {
       // 所有以 /api 开头的请求都会被代理到后端服务
       '/api': {
-        target: 'http://localhost:8000', // 这里改为您的后端服务地址
+        target: 'http://localhost:8001', // 这里改为您的后端服务地址
         changeOrigin: true,
         secure: false,
         // 如果后端没有 /api 前缀，可以通过 rewrite 去掉

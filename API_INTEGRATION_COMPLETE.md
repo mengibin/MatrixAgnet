@@ -130,7 +130,7 @@ src/
 export const API_CONFIG = {
   baseURL: process.env.NODE_ENV === 'production' 
     ? 'https://api.matrixagent.com/v1'
-    : 'http://localhost:8000/api/v1',
+    : 'http://localhost:8001/api/v1',
   timeout: 10000
 }
 ```
@@ -141,7 +141,7 @@ server: {
   port: 3000,
   proxy: {
     '/api': {
-      target: 'http://localhost:8000',
+      target: 'http://localhost:8001',
       changeOrigin: true,
       rewrite: (path) => path.replace(/^\/api/, '/api/v1')
     }
@@ -209,7 +209,7 @@ npm run build
 
 如遇到问题，请检查：
 
-1. **后端服务状态**: 确保 `http://localhost:8000/` 可访问
+1. **后端服务状态**: 确保 `http://localhost:8001/` 可访问
 2. **CORS配置**: 检查跨域请求设置
 3. **网络代理**: 验证Vite代理配置
 4. **控制台日志**: 查看详细错误信息

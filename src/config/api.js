@@ -4,7 +4,7 @@
 // 开发环境配置
 const DEV_CONFIG = {
   // 修改为您的后端服务地址
-  BASE_URL: 'http://localhost:8000/api/v1',  // 这里改为您的后端IP和端口
+  BASE_URL: 'http://localhost:8001/api/v1',  // 这里改为您的后端IP和端口
   TIMEOUT: 10000,
 }
 
