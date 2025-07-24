@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>独立流式JSON隐藏测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .content-area {
+            min-height: 400px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: #f9f9f9;
+            font-family: monospace;
+            white-space: pre-wrap;
+            overflow-y: auto;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .controls {
+            margin: 15px 0;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .status {
+            padding: 10px;
+            background: #e0f2fe;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+        .log-area {
+            background: #1a1a1a;
+            color: #00ff00;
+            padding: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            border-radius: 4px;
+        }
+        .json-detected {
+            color: #ef4444;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>独立流式JSON隐藏测试</h1>
+    
+    <div class="test-container">
+        <div class="section">
+            <h2>原始内容（包含JSON）</h2>
+            <div id="originalContent" class="content-area"></div>
+            <div class="controls">
+                <button onclick="startSimpleTest()">简单测试（整体处理）</button>
+                <button onclick="startIncrementalTest()">增量测试（逐块处理）</button>
+                <button onclick="clearAll()">清空</button>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>处理后内容（隐藏JSON）</h2>
+            <div id="processedContent" class="content-area"></div>
+            <div class="status">
+                <div>处理方式: <span id="processMode">-</span></div>
+                <div>检测到JSON: <span id="jsonDetected">否</span></div>
+                <div>隐藏字符数: <span id="hiddenChars">0</span></div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="section">
+        <h2>处理日志</h2>
+        <div id="logArea" class="log-area"></div>
+    </div>
+    
+    <script>
+        // 内嵌的流处理器实现
+        class StreamProcessor {
+            static processStreamContent(currentContent, newChunk) {
+                // 检查新增块中是否包含代码块标记
+                const chunkHasCodeBlockStart = newChunk.includes('```')
+                
+                // 如果当前内容为空，直接处理新块
+                if (!currentContent) {
+                    return this.processNewChunk(newChunk)
+                }
+                
+                // 检查当前内容是否有未闭合的代码块
+                const currentOpenBlocks = (currentContent.match(/```/g) || []).length
+                const hasOpenCodeBlock = currentOpenBlocks % 2 !== 0
+                
+                if (hasOpenCodeBlock) {
+                    // 如果有未闭合的代码块，需要累积内容直到代码块闭合
+                    const accumulated = currentContent + newChunk
+                    const totalBlocks = (accumulated.match(/```/g) || []).length
+                    const stillOpen = totalBlocks % 2 !== 0
+                    
+                    if (stillOpen) {
+                        // 仍然未闭合，继续累积
+                        return {
+                            displayContent: accumulated,
+                            hasJson: false,
+                            isProcessing: true
+                        }
+                    } else {
+                        // 代码块已闭合，检查并处理
+                        return this.removeJsonCodeBlocks(accumulated)
+                    }
+                } else if (chunkHasCodeBlockStart) {
+                    // 新块开始了一个代码块
+                    const accumulated = currentContent + newChunk
+                    const totalBlocks = (accumulated.match(/```/g) || []).length
+                    const isOpen = totalBlocks % 2 !== 0
+                    
+                    if (isOpen) {
+                        return {
+                            displayContent: accumulated,
+                            hasJson: false,
+                            isProcessing: true
+                        }
+                    } else {
+                        return this.removeJsonCodeBlocks(accumulated)
+                    }
+                } else {
+                    // 没有代码块相关内容，直接追加
+                    return {
+                        displayContent: currentContent + newChunk,
+                        hasJson: false,
+                        isProcessing: false
+                    }
+                }
+            }
+            
+            static processNewChunk(chunk) {
+                const openBlocks = (chunk.match(/```/g) || []).length
+                const hasOpenBlock = openBlocks % 2 !== 0
+                
+                if (hasOpenBlock) {
+                    return {
+                        displayContent: chunk,
+                        hasJson: false,
+                        isProcessing: true
+                    }
+                }
+                
+                return this.removeJsonCodeBlocks(chunk)
+            }
+            
+            static removeJsonCodeBlocks(content) {
+                let displayContent = content
+                let hasJson = false
+                
+                // 查找并移除所有 JSON 代码块
+                const jsonCodeBlockRegex = /```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```/g
+                
+                displayContent = displayContent.replace(jsonCodeBlockRegex, (match, jsonContent) => {
+                    const trimmed = jsonContent.trim()
+                    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                        hasJson = true
+                        console.log('🔍 检测到 JSON 代码块，将其隐藏')
+                        return '' // 移除整个代码块
+                    }
+                    return match
+                })
+                
+                // 清理多余的空行
+                displayContent = displayContent.replace(/\n{3,}/g, '\n\n').trim()
+                
+                return {
+                    displayContent,
+                    hasJson,
+                    isProcessing: false
+                }
+            }
+        }
+        
+        // 测试数据
+        const testMessage = `好的，我来帮您设计压缩弹簧。
+
+首先，让我了解一下您的需求。
+
+\`\`\`json
+{
+  "final_answer": {
+    "status": "input_required",
+    "message": "请提供压缩弹簧的设计参数",
+    "input_fields": [
+      {
+        "field_name": "wire_diameter",
+        "field_label": "钢丝直径 (mm)",
+        "field_type": "number",
+        "required": true
+      },
+      {
+        "field_name": "mean_diameter",
+        "field_label": "弹簧中径 (mm)",
+        "field_type": "number",
+        "required": true
+      }
+    ]
+  }
+}
+\`\`\`
+
+请填写上述参数，我将为您计算弹簧的其他特性。`
+        
+        let logs = []
+        
+        function addLog(message) {
+            const timestamp = new Date().toLocaleTimeString()
+            logs.push(`[${timestamp}] ${message}`)
+            document.getElementById('logArea').textContent = logs.join('\n')
+            document.getElementById('logArea').scrollTop = document.getElementById('logArea').scrollHeight
+        }
+        
+        // 简单测试：整体处理（模拟当前的问题）
+        function startSimpleTest() {
+            clearAll()
+            document.getElementById('processMode').textContent = '整体处理（问题重现）'
+            addLog('开始简单测试：每次处理整个内容')
+            
+            let currentContent = ''
+            let index = 0
+            const chunkSize = 10
+            
+            const interval = setInterval(() => {
+                if (index >= testMessage.length) {
+                    clearInterval(interval)
+                    addLog('测试完成')
+                    return
+                }
+                
+                const chunk = testMessage.substring(index, Math.min(index + chunkSize, testMessage.length))
+                index += chunk.length
+                
+                // 累积原始内容
+                currentContent += chunk
+                document.getElementById('originalContent').textContent = currentContent
+                
+                // 每次都处理整个内容（这是问题所在）
+                const processed = StreamProcessor.removeJsonCodeBlocks(currentContent)
+                document.getElementById('processedContent').textContent = processed.displayContent
+                
+                if (processed.hasJson) {
+                    document.getElementById('jsonDetected').textContent = '是'
+                    document.getElementById('jsonDetected').className = 'json-detected'
+                }
+                
+                const hiddenChars = currentContent.length - processed.displayContent.length
+                document.getElementById('hiddenChars').textContent = hiddenChars
+                
+                addLog(`处理块: ${chunk.length} 字符, 总长度: ${currentContent.length}`)
+            }, 100)
+        }
+        
+        // 增量测试：逐块处理（正确的方式）
+        function startIncrementalTest() {
+            clearAll()
+            document.getElementById('processMode').textContent = '增量处理（正确方式）'
+            addLog('开始增量测试：逐块处理内容')
+            
+            let originalContent = ''
+            let processedContent = ''
+            let index = 0
+            const chunkSize = 10
+            
+            const interval = setInterval(() => {
+                if (index >= testMessage.length) {
+                    clearInterval(interval)
+                    addLog('测试完成')
+                    return
+                }
+                
+                const chunk = testMessage.substring(index, Math.min(index + chunkSize, testMessage.length))
+                index += chunk.length
+                
+                // 累积原始内容
+                originalContent += chunk
+                document.getElementById('originalContent').textContent = originalContent
+                
+                // 增量处理（正确的方式）
+                const processed = StreamProcessor.processStreamContent(processedContent, chunk)
+                processedContent = processed.displayContent
+                document.getElementById('processedContent').textContent = processedContent
+                
+                if (processed.hasJson) {
+                    document.getElementById('jsonDetected').textContent = '是'
+                    document.getElementById('jsonDetected').className = 'json-detected'
+                }
+                
+                const hiddenChars = originalContent.length - processedContent.length
+                document.getElementById('hiddenChars').textContent = hiddenChars
+                
+                if (processed.isProcessing) {
+                    addLog(`处理块: ${chunk.length} 字符, 检测到未闭合代码块`)
+                } else {
+                    addLog(`处理块: ${chunk.length} 字符, 已隐藏: ${hiddenChars} 字符`)
+                }
+            }, 100)
+        }
+        
+        function clearAll() {
+            logs = []
+            document.getElementById('originalContent').textContent = ''
+            document.getElementById('processedContent').textContent = ''
+            document.getElementById('processMode').textContent = '-'
+            document.getElementById('jsonDetected').textContent = '否'
+            document.getElementById('jsonDetected').className = ''
+            document.getElementById('hiddenChars').textContent = '0'
+            document.getElementById('logArea').textContent = ''
+        }
+    </script>
+</body>
+</html>

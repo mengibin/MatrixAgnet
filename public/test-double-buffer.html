@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>双缓冲区JSON隐藏测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-container {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .content-area {
+            min-height: 400px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: #f9f9f9;
+            font-family: monospace;
+            white-space: pre-wrap;
+            overflow-y: auto;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .controls {
+            margin: 15px 0;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        .status {
+            padding: 10px;
+            background: #e0f2fe;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+        .buffer-info {
+            padding: 10px;
+            background: #fef3c7;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .log-area {
+            background: #1a1a1a;
+            color: #00ff00;
+            padding: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            border-radius: 4px;
+        }
+        .highlight {
+            background: #fbbf24;
+            padding: 2px 4px;
+            border-radius: 2px;
+        }
+        .json-block {
+            background: #fee2e2;
+            border: 1px solid #fca5a5;
+            padding: 5px;
+            margin: 5px 0;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>双缓冲区JSON隐藏测试</h1>
+        <p>这个测试展示了双缓冲区策略如何实时隐藏JSON代码块，避免闪烁。</p>
+    </div>
+    
+    <div class="test-container">
+        <div class="section">
+            <h2>原始流式内容</h2>
+            <div id="originalContent" class="content-area"></div>
+            <div class="status">
+                <div>累积长度: <span id="origLen">0</span> 字符</div>
+                <div>当前块: <span id="currentChunk">-</span></div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>双缓冲区处理结果</h2>
+            <div id="processedContent" class="content-area"></div>
+            <div class="buffer-info">
+                <div>显示缓冲区: <span id="displayBufLen">0</span> 字符</div>
+                <div>累积缓冲区: <span id="accumBufLen">0</span> 字符</div>
+                <div>待处理内容: <span id="pendingContent">无</span></div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>单缓冲区对比（会闪烁）</h2>
+            <div id="simpleContent" class="content-area"></div>
+            <div class="status">
+                <div>处理方式: 每次重新处理全部内容</div>
+                <div>JSON状态: <span id="simpleJsonStatus">-</span></div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="controls">
+        <button onclick="startTest()">开始测试</button>
+        <button onclick="pauseTest()" id="pauseBtn" disabled>暂停</button>
+        <button onclick="resumeTest()" id="resumeBtn" disabled>继续</button>
+        <button onclick="clearAll()">清空</button>
+        <button onclick="speedTest()">快速测试</button>
+    </div>
+    
+    <div class="section">
+        <h2>处理日志</h2>
+        <div id="logArea" class="log-area"></div>
+    </div>
+    
+    <script>
+        // 实现双缓冲区处理逻辑
+        function processAccumulatedContent(content) {
+            const codeBlockMatches = content.match(/```/g) || []
+            const hasOpenCodeBlock = codeBlockMatches.length % 2 !== 0
+            
+            if (!hasOpenCodeBlock) {
+                // 没有未闭合的代码块，处理并返回所有内容
+                const jsonCodeBlockRegex = /```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```/g
+                const displayContent = content.replace(jsonCodeBlockRegex, (match, jsonContent) => {
+                    const trimmed = jsonContent.trim()
+                    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                        addLog('✅ 移除完整的JSON代码块', 'success')
+                        return '' // 移除JSON代码块
+                    }
+                    return match
+                }).replace(/\n{3,}/g, '\n\n').trim()
+                
+                return {
+                    displayContent,
+                    pendingContent: ''
+                }
+            }
+            
+            // 有未闭合的代码块，找到最后一个未闭合的代码块开始位置
+            let lastOpenBlockIndex = -1
+            let blockCount = 0
+            
+            for (let i = 0; i < content.length - 2; i++) {
+                if (content.substring(i, i + 3) === '```') {
+                    blockCount++
+                    if (blockCount % 2 === 1) {
+                        lastOpenBlockIndex = i
+                    }
+                }
+            }
+            
+            if (lastOpenBlockIndex === -1) {
+                return {
+                    displayContent: content,
+                    pendingContent: content
+                }
+            }
+            
+            // 分割内容
+            const safeContent = content.substring(0, lastOpenBlockIndex)
+            const pendingContent = content.substring(lastOpenBlockIndex)
+            
+            // 处理安全内容
+            const jsonCodeBlockRegex = /```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```/g
+            const displayContent = safeContent.replace(jsonCodeBlockRegex, (match, jsonContent) => {
+                const trimmed = jsonContent.trim()
+                if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                    return ''
+                }
+                return match
+            }).replace(/\n{3,}/g, '\n\n').trim()
+            
+            addLog(`⏳ 检测到未闭合代码块，保留 ${pendingContent.length} 字符待处理`, 'warning')
+            
+            return {
+                displayContent,
+                pendingContent
+            }
+        }
+        
+        // 简单处理（会导致闪烁）
+        function simpleProcess(content) {
+            const jsonCodeBlockRegex = /```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```/g
+            return content.replace(jsonCodeBlockRegex, '')
+        }
+        
+        // 测试数据
+        const testMessage = `好的，我来帮您设计压缩弹簧。
+
+首先，让我了解一下您的需求。
+
+\`\`\`json
+{
+  "final_answer": {
+    "status": "input_required",
+    "message": "请提供压缩弹簧的设计参数",
+    "input_fields": [
+      {
+        "field_name": "wire_diameter",
+        "field_label": "钢丝直径 (mm)",
+        "field_type": "number",
+        "required": true
+      },
+      {
+        "field_name": "mean_diameter",
+        "field_label": "弹簧中径 (mm)",
+        "field_type": "number",
+        "required": true
+      }
+    ]
+  }
+}
+\`\`\`
+
+请填写上述参数，我将为您计算弹簧的其他特性。
+
+这是额外的文本内容。`
+        
+        let timer = null
+        let isPaused = false
+        let logs = []
+        
+        // 状态变量
+        let originalContent = ''
+        let displayBuffer = ''
+        let accumulateBuffer = ''
+        let simpleContent = ''
+        let currentIndex = 0
+        
+        function addLog(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString()
+            const color = type === 'error' ? '#ff6b6b' : type === 'success' ? '#51cf66' : type === 'warning' ? '#ffd43b' : '#74c0fc'
+            logs.push(`<span style="color: ${color}">[${timestamp}] ${message}</span>`)
+            if (logs.length > 100) logs.shift()
+            document.getElementById('logArea').innerHTML = logs.join('<br>')
+            document.getElementById('logArea').scrollTop = document.getElementById('logArea').scrollHeight
+        }
+        
+        function updateDisplay() {
+            document.getElementById('originalContent').textContent = originalContent
+            document.getElementById('processedContent').textContent = displayBuffer
+            document.getElementById('simpleContent').textContent = simpleContent
+            
+            document.getElementById('origLen').textContent = originalContent.length
+            document.getElementById('displayBufLen').textContent = displayBuffer.length
+            document.getElementById('accumBufLen').textContent = accumulateBuffer.length
+            document.getElementById('pendingContent').textContent = accumulateBuffer ? 
+                accumulateBuffer.substring(0, 20) + '...' : '无'
+            
+            // 检测简单处理中的JSON
+            const hasJson = simpleContent.includes('```json') || simpleContent.includes('final_answer')
+            document.getElementById('simpleJsonStatus').textContent = hasJson ? 'JSON可见！' : 'JSON已隐藏'
+            document.getElementById('simpleJsonStatus').style.color = hasJson ? '#ef4444' : '#10b981'
+        }
+        
+        function startTest() {
+            if (timer) return
+            
+            clearAll()
+            currentIndex = 0
+            
+            document.getElementById('pauseBtn').disabled = false
+            addLog('开始双缓冲区测试', 'success')
+            
+            const chunkSize = 5 // 每次5个字符，模拟真实流式传输
+            
+            timer = setInterval(() => {
+                if (isPaused) return
+                
+                if (currentIndex >= testMessage.length) {
+                    // 处理结束
+                    clearInterval(timer)
+                    timer = null
+                    
+                    // 处理剩余缓冲区
+                    if (accumulateBuffer) {
+                        addLog('处理剩余缓冲区内容', 'warning')
+                        const finalContent = processAccumulatedContent(displayBuffer + accumulateBuffer)
+                        displayBuffer = finalContent.displayContent
+                        accumulateBuffer = ''
+                    }
+                    
+                    updateDisplay()
+                    addLog('测试完成', 'success')
+                    document.getElementById('pauseBtn').disabled = true
+                    return
+                }
+                
+                // 获取下一个块
+                const chunk = testMessage.substring(currentIndex, currentIndex + chunkSize)
+                currentIndex += chunk.length
+                
+                document.getElementById('currentChunk').textContent = chunk.replace(/\n/g, '\\n')
+                
+                // 更新原始内容
+                originalContent += chunk
+                
+                // 双缓冲区处理
+                accumulateBuffer += chunk
+                const processed = processAccumulatedContent(accumulateBuffer)
+                displayBuffer = processed.displayContent
+                accumulateBuffer = processed.pendingContent || ''
+                
+                // 简单处理（对比）
+                simpleContent = simpleProcess(originalContent)
+                
+                updateDisplay()
+                
+                if (chunk.includes('```')) {
+                    addLog(`检测到代码块标记: ${chunk}`, 'warning')
+                }
+                
+            }, 100) // 每100ms一次
+        }
+        
+        function speedTest() {
+            // 快速测试，一次性处理
+            clearAll()
+            originalContent = testMessage
+            
+            // 双缓冲区处理
+            const processed = processAccumulatedContent(testMessage)
+            displayBuffer = processed.displayContent
+            
+            // 简单处理
+            simpleContent = simpleProcess(testMessage)
+            
+            updateDisplay()
+            addLog('快速测试完成', 'success')
+        }
+        
+        function pauseTest() {
+            isPaused = true
+            document.getElementById('pauseBtn').disabled = true
+            document.getElementById('resumeBtn').disabled = false
+            addLog('测试已暂停')
+        }
+        
+        function resumeTest() {
+            isPaused = false
+            document.getElementById('pauseBtn').disabled = false
+            document.getElementById('resumeBtn').disabled = true
+            addLog('测试已恢复')
+        }
+        
+        function clearAll() {
+            if (timer) {
+                clearInterval(timer)
+                timer = null
+            }
+            isPaused = false
+            logs = []
+            originalContent = ''
+            displayBuffer = ''
+            accumulateBuffer = ''
+            simpleContent = ''
+            currentIndex = 0
+            
+            updateDisplay()
+            document.getElementById('currentChunk').textContent = '-'
+            document.getElementById('pauseBtn').disabled = true
+            document.getElementById('resumeBtn').disabled = true
+            document.getElementById('logArea').innerHTML = ''
+        }
+        
+        // 初始化
+        window.onload = () => {
+            addLog('双缓冲区测试页面已加载', 'success')
+            addLog('点击"开始测试"进行流式传输模拟')
+            addLog('双缓冲区策略可以避免JSON代码块的闪烁')
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>测试消息处理器</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            display: flex;
+            gap: 20px;
+        }
+        .section {
+            flex: 1;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        textarea {
+            width: 100%;
+            min-height: 200px;
+            margin: 10px 0;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+        .json-block {
+            background: #e9ecef;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .text-block {
+            padding: 10px;
+            margin: 10px 0;
+        }
+        .status-message {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .input-required {
+            background: #fef3c7;
+            color: #92400e;
+        }
+        .done {
+            background: #d1fae5;
+            color: #064e3b;
+        }
+    </style>
+</head>
+<body>
+    <h1>消息处理器测试</h1>
+    
+    <div class="container">
+        <div class="section">
+            <h2>输入消息</h2>
+            <textarea id="inputMessage" placeholder="输入测试消息...">
+这是一些说明文字
+
+```json
+{
+  "final_answer": {
+    "status": "input_required",
+    "message": "请提供您的姓名和邮箱",
+    "input_fields": [
+      {
+        "field_name": "name",
+        "field_label": "姓名",
+        "field_type": "text",
+        "required": true
+      }
+    ]
+  }
+}
+```
+
+其他文字内容</textarea>
+            <button onclick="processMessage()">处理消息</button>
+        </div>
+        
+        <div class="section">
+            <h2>处理结果</h2>
+            <div id="result" class="result">等待处理...</div>
+        </div>
+    </div>
+    
+    <script type="module">
+        // 导入消息处理器
+        import { messageProcessor } from '/src/utils/messageProcessor.js'
+        
+        window.processMessage = async function() {
+            const input = document.getElementById('inputMessage').value
+            const resultDiv = document.getElementById('result')
+            
+            // 启用调试模式
+            messageProcessor.setDebugMode(true)
+            
+            // 模拟消息ID
+            const messageId = 'test-' + Date.now()
+            
+            // 模拟流式接收
+            messageProcessor.processStreamChunk(messageId, input)
+            
+            // 完成处理
+            const processed = await messageProcessor.finishMessage(messageId)
+            
+            if (processed) {
+                let html = '<h3>处理结果</h3>'
+                
+                // 显示原始内容长度
+                html += `<p>原始内容长度: ${processed.originalContent.length}</p>`
+                
+                // 显示处理后的文本
+                html += '<h4>显示文本（去除JSON）:</h4>'
+                html += `<div class="text-block">${processed.displayContent || '(无文本内容)'}</div>`
+                
+                // 显示提取的JSON
+                if (processed.jsonData.length > 0) {
+                    html += '<h4>提取的JSON数据:</h4>'
+                    processed.jsonData.forEach((json, index) => {
+                        html += `<div class="json-block">JSON ${index + 1}: ${JSON.stringify(json, null, 2)}</div>`
+                    })
+                }
+                
+                // 显示生成的消息
+                const messages = messageProcessor.generateDisplayMessage(processed)
+                html += '<h4>生成的消息:</h4>'
+                messages.forEach((msg, index) => {
+                    if (msg.type === 'system') {
+                        const className = msg.status === 'input_required' ? 'input-required' : 'done'
+                        html += `<div class="status-message ${className}">
+                            [${msg.status}] ${msg.content}
+                        </div>`
+                    } else {
+                        html += `<div class="text-block">[${msg.type}] ${msg.content}</div>`
+                    }
+                })
+                
+                // 显示渲染数据
+                const renderData = messageProcessor.getRenderData(processed)
+                if (renderData) {
+                    html += '<h4>动态渲染数据:</h4>'
+                    html += `<div class="json-block">类型: ${renderData.type}\n数据: ${JSON.stringify(renderData.data, null, 2)}</div>`
+                }
+                
+                resultDiv.innerHTML = html
+            } else {
+                resultDiv.innerHTML = '<p style="color: red;">处理失败</p>'
+            }
+        }
+        
+        // 添加一些测试用例
+        window.setTestCase = function(caseNum) {
+            const textarea = document.getElementById('inputMessage')
+            
+            const testCases = {
+                1: `任务完成！\n\n\`\`\`json\n{\n  "final_answer": {\n    "status": "Done",\n    "message": "所有数据处理完成，共100条"\n  }\n}\n\`\`\``,
+                2: `{"final_answer": {"status": "input_required", "message": "需要更多信息"}}`,
+                3: `普通文本消息，没有JSON内容`,
+                4: `图表数据：\n\n\`\`\`json\n{\n  "type": "chart",\n  "data": [\n    {"name": "A", "value": 100},\n    {"name": "B", "value": 200}\n  ]\n}\n\`\`\``
+            }
+            
+            if (testCases[caseNum]) {
+                textarea.value = testCases[caseNum]
+            }
+        }
+    </script>
+    
+    <div style="margin-top: 20px;">
+        <h3>快速测试用例</h3>
+        <button onclick="setTestCase(1)">Done状态</button>
+        <button onclick="setTestCase(2)">内联JSON</button>
+        <button onclick="setTestCase(3)">纯文本</button>
+        <button onclick="setTestCase(4)">图表数据</button>
+    </div>
+</body>
+</html>

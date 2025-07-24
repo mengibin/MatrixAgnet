@@ -175,6 +175,7 @@
                       :is="card.component" 
                       :data="card.data"
                       :message="card.message"
+                      :onClose="() => removeCard(card.id)"
                       @action="(action) => handleDynamicAction(action, card)"
                     />
                   </div>
@@ -272,6 +273,86 @@ import CardRenderer from '@/components/renderers/CardRenderer.vue'
 import ListRenderer from '@/components/renderers/ListRenderer.vue'
 import FormRenderer from '@/components/renderers/FormRenderer.vue'
 import InputRenderer from '@/components/renderers/InputRenderer.vue'
+import DoneRenderer from '@/components/renderers/DoneRenderer.vue'
+
+// 消息处理器
+import { messageProcessor } from '@/utils/messageProcessor'
+import { processStreamContent } from '@/utils/streamProcessor'
+import { createDoubleBufferProcessor } from '@/utils/doubleBufferProcessor'
+
+// 处理累积内容的函数（优化版）
+const processAccumulatedContent = (content, previousDisplayLength = 0, debugMode = false) => {
+  // 检查是否有代码块标记
+  const codeBlockMatches = content.match(/```/g) || []
+  const hasOpenCodeBlock = codeBlockMatches.length % 2 !== 0
+  
+  if (!hasOpenCodeBlock) {
+    // 没有未闭合的代码块，处理并返回所有内容
+    const jsonCodeBlockRegex = /```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```/g
+    let displayContent = content.replace(jsonCodeBlockRegex, (match, jsonContent) => {
+      const trimmed = jsonContent.trim()
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        if (debugMode) {
+          console.log('🎯 实时移除JSON代码块')
+        }
+        return '' // 移除JSON代码块
+      }
+      return match
+    })
+    
+    // 清理多余空行但保留段落结构
+    displayContent = displayContent.replace(/\n{3,}/g, '\n\n')
+    
+    return {
+      displayContent,
+      pendingContent: ''
+    }
+  }
+  
+  // 有未闭合的代码块，需要智能处理
+  // 找到最后一个未闭合的代码块开始位置
+  let lastOpenBlockIndex = -1
+  let blockCount = 0
+  
+  for (let i = 0; i < content.length - 2; i++) {
+    if (content.substring(i, i + 3) === '```') {
+      blockCount++
+      if (blockCount % 2 === 1) {
+        lastOpenBlockIndex = i
+      }
+    }
+  }
+  
+  if (lastOpenBlockIndex === -1) {
+    // 安全起见，如果找不到开始位置，保留所有内容作为待处理
+    return {
+      displayContent: '',
+      pendingContent: content
+    }
+  }
+  
+  // 分割内容：代码块之前的可以安全显示
+  const safeContent = content.substring(0, lastOpenBlockIndex)
+  const pendingContent = content.substring(lastOpenBlockIndex)
+  
+  // 处理安全内容，移除其中的JSON代码块
+  const jsonCodeBlockRegex = /```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```/g
+  let displayContent = safeContent.replace(jsonCodeBlockRegex, (match, jsonContent) => {
+    const trimmed = jsonContent.trim()
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      return '' // 移除JSON代码块
+    }
+    return match
+  })
+  
+  // 清理格式
+  displayContent = displayContent.replace(/\n{3,}/g, '\n\n')
+  
+  return {
+    displayContent,
+    pendingContent
+  }
+}
 
 const route = useRoute()
 const agentStore = useAgentStore()
@@ -714,9 +795,18 @@ const handleStreamResponse = async (response) => {
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   
+  // 创建双缓冲区处理器
+  const bufferProcessor = createDoubleBufferProcessor()
+  bufferProcessor.setDebugMode(settings.value.debugMode)
+  
   let assistantMessage = {
     id: 'assistant-' + Date.now(),
-    content: '',
+    content: '',               // 显示内容
+    originalContent: '',       // 原始内容
+    processedContent: '',      // 已处理内容
+    displayBuffer: '',         // 显示缓冲区
+    accumulateBuffer: '',      // 累积缓冲区
+    bufferProcessor,           // 保存处理器引用
     isUser: false,
     timestamp: new Date().toISOString(),
     isStreaming: true
@@ -910,6 +1000,9 @@ const handleStreamResponse = async (response) => {
 
 const handleDifyEvent = async (data, assistantMessage) => {
   try {
+    // 设置调试模式
+    messageProcessor.setDebugMode(settings.value.debugMode)
+    
     if (settings.value.debugMode) {
       console.log('📨 Dify事件:', {
         event: data.event,
@@ -947,14 +1040,37 @@ const handleDifyEvent = async (data, assistantMessage) => {
           answerContent = String(answerContent)
         }
         
-        // 累积消息内容
-        assistantMessage.content += answerContent
+        // 使用消息处理器缓存内容
+        messageProcessor.processStreamChunk(assistantMessage.id, answerContent)
         
-        // 保存finalAnswer数据供后续使用
-        const extractedJson = extractJsonFromContent(assistantMessage.content)
-        if (extractedJson && extractedJson.final_answer) {
-          assistantMessage.finalAnswer = extractedJson.final_answer
-          console.log('💾 保存finalAnswer数据供analyzeAndRender使用:', assistantMessage.finalAnswer)
+        // 累积原始内容
+        if (!assistantMessage.originalContent) {
+          assistantMessage.originalContent = ''
+        }
+        assistantMessage.originalContent += answerContent
+        
+        // 使用双缓冲区处理器处理内容
+        const processed = assistantMessage.bufferProcessor.processChunk(answerContent)
+        
+        // 更新显示内容
+        assistantMessage.content = processed.displayContent
+        
+        // 调试信息
+        if (settings.value.debugMode && processed.isPending) {
+          console.log('⏳ 检测到未闭合的代码块，等待更多内容')
+        }
+        
+        if (processed.hasJson && settings.value.debugMode) {
+          console.log('🎯 实时隐藏 JSON 代码块')
+        }
+        
+        if (settings.value.debugMode) {
+          console.log('📥 流式处理:', {
+            messageId: assistantMessage.id,
+            chunkLength: answerContent.length,
+            displayLength: assistantMessage.content.length,
+            hasJson: processed.hasJson
+          })
         }
         
         // 更新会话信息
@@ -968,12 +1084,11 @@ const handleDifyEvent = async (data, assistantMessage) => {
         // 强制触发Vue响应式更新
         const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
         if (messageIndex !== -1) {
-          messages.value[messageIndex] = { ...assistantMessage }
-        }
-        
-        // 调试模式下显示消息内容
-        if (settings.value.debugMode) {
-          console.log('📨 消息内容片段:', answerContent)
+          // 确保保留所有字段，特别是 processedContent
+          messages.value[messageIndex] = { 
+            ...assistantMessage,
+            processedContent: assistantMessage.processedContent 
+          }
         }
         
         // 实时更新UI
@@ -991,13 +1106,37 @@ const handleDifyEvent = async (data, assistantMessage) => {
           answerContent = String(answerContent)
         }
         
-        assistantMessage.content += answerContent
+        // 使用消息处理器缓存内容
+        messageProcessor.processStreamChunk(assistantMessage.id, answerContent)
         
-        // 保存finalAnswer数据供后续使用
-        const extractedJson = extractJsonFromContent(assistantMessage.content)
-        if (extractedJson && extractedJson.final_answer) {
-          assistantMessage.finalAnswer = extractedJson.final_answer
-          console.log('💾 保存finalAnswer数据供analyzeAndRender使用:', assistantMessage.finalAnswer)
+        // 累积原始内容
+        if (!assistantMessage.originalContent) {
+          assistantMessage.originalContent = ''
+        }
+        assistantMessage.originalContent += answerContent
+        
+        // 使用双缓冲区处理器处理内容
+        const processed = assistantMessage.bufferProcessor.processChunk(answerContent)
+        
+        // 更新显示内容
+        assistantMessage.content = processed.displayContent
+        
+        // 调试信息
+        if (settings.value.debugMode && processed.isPending) {
+          console.log('⏳ 检测到未闭合的代码块，等待更多内容')
+        }
+        
+        if (processed.hasJson && settings.value.debugMode) {
+          console.log('🎯 实时隐藏 JSON 代码块')
+        }
+        
+        if (settings.value.debugMode) {
+          console.log('📥 流式处理:', {
+            messageId: assistantMessage.id,
+            chunkLength: answerContent.length,
+            displayLength: assistantMessage.content.length,
+            hasJson: processed.hasJson
+          })
         }
         
         // 更新会话信息
@@ -1011,7 +1150,11 @@ const handleDifyEvent = async (data, assistantMessage) => {
         // 强制触发Vue响应式更新
         const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
         if (messageIndex !== -1) {
-          messages.value[messageIndex] = { ...assistantMessage }
+          // 确保保留所有字段，特别是 processedContent
+          messages.value[messageIndex] = { 
+            ...assistantMessage,
+            processedContent: assistantMessage.processedContent 
+          }
         }
         
         // 调试模式下显示流式内容
@@ -1033,7 +1176,11 @@ const handleDifyEvent = async (data, assistantMessage) => {
         // 强制触发Vue响应式更新
         const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
         if (messageIndex !== -1) {
-          messages.value[messageIndex] = { ...assistantMessage }
+          // 确保保留所有字段，特别是 processedContent
+          messages.value[messageIndex] = { 
+            ...assistantMessage,
+            processedContent: assistantMessage.processedContent 
+          }
         }
         
         await nextTick()
@@ -1050,7 +1197,11 @@ const handleDifyEvent = async (data, assistantMessage) => {
         // 强制触发Vue响应式更新
         const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
         if (messageIndex !== -1) {
-          messages.value[messageIndex] = { ...assistantMessage }
+          // 确保保留所有字段，特别是 processedContent
+          messages.value[messageIndex] = { 
+            ...assistantMessage,
+            processedContent: assistantMessage.processedContent 
+          }
         }
         
         await nextTick()
@@ -1111,7 +1262,11 @@ const handleDifyEvent = async (data, assistantMessage) => {
         // 强制触发Vue响应式更新
         const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
         if (messageIndex !== -1) {
-          messages.value[messageIndex] = { ...assistantMessage }
+          // 确保保留所有字段，特别是 processedContent
+          messages.value[messageIndex] = { 
+            ...assistantMessage,
+            processedContent: assistantMessage.processedContent 
+          }
         }
         
         await nextTick()
@@ -1141,17 +1296,107 @@ const handleDifyEvent = async (data, assistantMessage) => {
         assistantMessage.metadata = data.metadata
       }
       
-      // 保存finalAnswer数据供analyzeAndRender使用
-      const extractedJson = extractJsonFromContent(assistantMessage.content)
-      if (extractedJson && extractedJson.final_answer) {
-        assistantMessage.finalAnswer = extractedJson.final_answer
-        console.log('📌 message_end: 保存finalAnswer数据:', assistantMessage.finalAnswer)
+      // 使用双缓冲区处理器获取最终内容
+      if (assistantMessage.bufferProcessor) {
+        assistantMessage.content = assistantMessage.bufferProcessor.getFinalContent()
+        
+        // 更新Vue
+        const msgIdx = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (msgIdx !== -1) {
+          messages.value[msgIdx] = { ...assistantMessage }
+        }
+        
+        if (settings.value.debugMode) {
+          console.log('✅ 双缓冲区处理完成，最终内容长度:', assistantMessage.content.length)
+        }
       }
       
-      // 分析并渲染内容
-      if (assistantMessage.content) {
-        await analyzeAndRender(assistantMessage)
+      console.log('📌 message_end 事件，准备处理消息:', {
+        messageId: assistantMessage.id,
+        originalLength: assistantMessage.originalContent?.length || 0,
+        displayLength: assistantMessage.content.length
+      })
+      
+      // 使用消息处理器完成消息处理
+      const processedMessage = await messageProcessor.finishMessage(assistantMessage.id)
+      
+      if (processedMessage) {
+        console.log('✅ 消息处理成功:', {
+          hasJson: processedMessage.hasJson,
+          hasFinalAnswer: !!processedMessage.finalAnswer,
+          originalLength: processedMessage.originalContent.length,
+          displayLength: processedMessage.displayContent.length,
+          jsonCount: processedMessage.jsonData.length
+        })
+        
+        console.log('📝 原始内容预览:', processedMessage.originalContent.substring(0, 200) + '...')
+        console.log('📝 显示内容预览:', processedMessage.displayContent.substring(0, 200) + '...')
+        
+        // 保存处理后的数据，但不覆盖已经实时处理的显示内容
+        // assistantMessage.content 已经在流式处理中实时更新了，不需要再次覆盖
+        assistantMessage.originalContent = processedMessage.originalContent
+        assistantMessage.processedData = processedMessage
+        
+        // 如果实时处理有误差，可以在这里做最终校正
+        // 但通常情况下，保持实时处理的结果
+        if (settings.value.debugMode) {
+          console.log('🔍 比较实时处理和最终处理的结果:')
+          console.log('  - 实时处理长度:', assistantMessage.content.length)
+          console.log('  - 最终处理长度:', processedMessage.displayContent.length)
+          if (assistantMessage.content !== processedMessage.displayContent) {
+            console.log('  ⚠️ 内容不一致，但保留实时处理结果以避免闪烁')
+          }
+        }
+        
+        // 生成显示消息
+        const displayMessages = messageProcessor.generateDisplayMessage(processedMessage)
+        console.log('📝 生成的显示消息:', displayMessages)
+        
+        // 更新当前消息
+        const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
+        if (messageIndex !== -1) {
+          console.log('🔄 更新消息索引:', messageIndex)
+          console.log('🔄 更新前内容长度:', messages.value[messageIndex].content.length)
+          console.log('🔄 更新后内容长度:', assistantMessage.content.length)
+          
+          // 强制更新整个消息对象
+          messages.value[messageIndex] = { ...assistantMessage }
+          
+          // 强制 Vue 更新
+          messages.value = [...messages.value]
+        } else {
+          console.error('❌ 找不到要更新的消息')
+        }
+        
+        // 添加特殊状态消息（input_required 或 Done）
+        displayMessages.forEach((msg, index) => {
+          if (msg.type === 'system' && index > 0) {
+            const systemMessage = {
+              id: `${assistantMessage.id}-${msg.status}`,
+              content: msg.content,
+              isUser: false,
+              timestamp: new Date().toISOString(),
+              needsInput: msg.needsInput,
+              isDone: msg.isDone,
+              status: msg.status,
+              inputFields: msg.inputFields
+            }
+            messages.value.push(systemMessage)
+            console.log('➕ 添加系统消息:', systemMessage)
+          }
+        })
+        
+        // 获取渲染数据并创建动态卡片
+        const renderData = messageProcessor.getRenderData(processedMessage)
+        if (renderData) {
+          console.log('🎨 准备创建渲染卡片:', renderData)
+          await createRenderCard(assistantMessage, renderData)
+        }
+      } else {
+        console.warn('❌ 消息处理失败，使用原始内容')
       }
+      
+      scrollToBottom()
       break
       
     case 'workflow_started':
@@ -1200,7 +1445,11 @@ const handleDifyEvent = async (data, assistantMessage) => {
         // 强制触发Vue响应式更新
         const messageIndex = messages.value.findIndex(m => m.id === assistantMessage.id)
         if (messageIndex !== -1) {
-          messages.value[messageIndex] = { ...assistantMessage }
+          // 确保保留所有字段，特别是 processedContent
+          messages.value[messageIndex] = { 
+            ...assistantMessage,
+            processedContent: assistantMessage.processedContent 
+          }
         }
         
         await nextTick()
@@ -1293,6 +1542,81 @@ const analyzeAnswerType = (content) => {
   return 'default'
 }
 
+// 创建渲染卡片
+const createRenderCard = async (message, renderData) => {
+  if (!renderData) return
+  
+  // 根据类型选择组件
+  let component = DefaultRenderer
+  let title = '内容'
+  
+  switch (renderData.type) {
+    case 'input':
+      component = InputRenderer
+      title = '输入表单'
+      break
+    case 'done':
+      component = DoneRenderer
+      title = '任务完成'
+      break
+    case 'chart':
+      component = ChartRenderer
+      title = '数据图表'
+      break
+    case 'table':
+      component = TableRenderer
+      title = '数据表格'
+      break
+    case 'card':
+      component = CardRenderer
+      title = '卡片列表'
+      break
+    case 'list':
+      component = ListRenderer
+      title = '列表'
+      break
+    case 'form':
+      component = FormRenderer
+      title = '表单'
+      break
+    default:
+      component = DefaultRenderer
+      title = '文本内容'
+  }
+  
+  // 创建新卡片
+  const newCard = {
+    id: Date.now() + Math.random(),
+    component: component,
+    data: renderData.data,
+    message: message,
+    title: title,
+    timestamp: new Date(),
+    source: renderData.source
+  }
+  
+  // 添加到卡片列表（新卡片放在最上方）
+  renderCards.value.unshift(newCard)
+  
+  // 显示动态面板
+  showDynamicPanel.value = true
+  
+  if (settings.value.debugMode) {
+    console.log('🎨 创建渲染卡片:', {
+      type: renderData.type,
+      title: title,
+      component: component.name,
+      data: renderData.data
+    })
+  }
+  
+  // 等待渲染完成
+  await nextTick()
+  
+  return newCard
+}
+
+// 保留原有的 analyzeAndRender 函数以兼容（后续可以删除）
 const analyzeAndRender = async (message) => {
   // 解析Answer中的特定格式，提取渲染数据
   const content = message.content
@@ -1406,8 +1730,8 @@ const analyzeAndRender = async (message) => {
       timestamp: new Date()
     }
     
-    // 添加到卡片列表
-    renderCards.value.push(newCard)
+    // 添加到卡片列表（新卡片放在最上方）
+    renderCards.value.unshift(newCard)
     
     // 显示动态面板
     showDynamicPanel.value = true
@@ -1622,6 +1946,9 @@ onMounted(async () => {
     // 加载设置
     loadSettings()
     
+    // 设置消息处理器调试模式
+    messageProcessor.setDebugMode(settings.value.debugMode)
+    
     // 获取Agent信息
     await agentStore.fetchAgents()
     currentAgent.value = agentStore.agents.find(agent => agent.id == agentId)
@@ -1677,6 +2004,9 @@ onUnmounted(() => {
   if (eventSource.value) {
     eventSource.value.close()
   }
+  
+  // 清理消息处理器缓存
+  messageProcessor.clearCache()
   
   // 清理全局函数
   if (window.submitInputForm) {

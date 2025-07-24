@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>测试复杂 JSON 提取</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-case {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        .input {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 10px 0;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+        .result {
+            background: #e8f5e9;
+            padding: 10px;
+            margin: 10px 0;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+    </style>
+</head>
+<body>
+    <h1>测试复杂 JSON 提取</h1>
+    
+    <div class="test-case">
+        <h3>测试案例 1：用户提供的复杂 JSON</h3>
+        <div class="input" id="input1">好的，用户想要设计一个压缩弹簧，但目前没有提供任何具体的参数。我需要根据工具调用的要求，确定哪些参数是必须的，并提示用户提供这些信息。
+
+首先，查看工具中的函数calculate_compression_spring的required字段，发现需要wire_diameter（钢丝直径）、mean_diameter（弹簧中径）、active_coils（有效圈数）、free_length（自由长度）和shear_modulus（剪切模量）。这些都是必填项，而用户目前都没有提供。
+
+接下来，我需要生成一个input_required的JSON，列出所有缺少的字段。每个字段需要对应的标签、类型和是否必填。例如，wire_diameter应该是一个数字类型，必填，单位可能是毫米。同样，mean_diameter也是数字，active_coils是整数，free_length是数字，shear_modulus也是数字。可能需要为每个字段添加占位符，帮助用户理解应该输入什么内容。
+
+另外，虽然material_name是可选的，但剪切模量可能与材料有关，如果用户不提供材料名称，可能需要他们直接输入剪切模量的值。不过根据工具的要求，shear_modulus是必填的，所以用户必须提供这个数值，无论材料是什么。
+
+需要确保所有必填字段都包含在input_fields中，并且类型正确。例如，active_coils应该是整数类型，而其他如wire_diameter可以是浮点数。同时，每个字段的描述要清晰，让用户知道如何填写。比如，free_length是弹簧在未受力时的长度，单位通常是毫米或英寸，需要用户明确。
+
+最后，生成一个友好的提示信息，说明缺少哪些参数，并要求用户补充这些信息。确保JSON结构正确，没有语法错误，并且符合用户指定的格式。这样用户就能清楚地知道需要提供哪些数据才能继续设计弹簧。
+
+
+{"final_answer": {"status": "input_required", "message": "缺少压缩弹簧设计的关键参数，请提供以下信息：", "input_fields": [{"field_name": "wire_diameter", "field_label": "钢丝直径 (mm)", "field_type": "number", "required": true, "placeholder": "例如：2.5"}, {"field_name": "mean_diameter", "field_label": "弹簧中径 (mm)", "field_type": "number", "required": true, "placeholder": "例如：20"}, {"field_name": "active_coils", "field_label": "有效圈数", "field_type": "number", "required": true, "placeholder": "例如：10"}, {"field_name": "free_length", "field_label": "自由长度 (mm)", "field_type": "number", "required": true, "placeholder": "例如：50"}, {"field_name": "shear_modulus", "field_label": "剪切模量 (GPa)", "field_type": "number", "required": true, "placeholder": "例如：79.3"}, {"field_name": "material_name", "field_label": "材料名称", "field_type": "text", "required": false, "placeholder": "例如：碳钢"}]}}</div>
+        <button onclick="testCase(1)">测试提取</button>
+        <div id="result1" class="result"></div>
+    </div>
+    
+    <div class="test-case">
+        <h3>测试案例 2：简单内联 JSON</h3>
+        <div class="input" id="input2">这是一些文本 {"status": "Done", "message": "任务完成"} 后面还有文字</div>
+        <button onclick="testCase(2)">测试提取</button>
+        <div id="result2" class="result"></div>
+    </div>
+    
+    <div class="test-case">
+        <h3>测试案例 3：代码块中的 JSON</h3>
+        <div class="input" id="input3">这是说明文字
+
+```json
+{
+  "final_answer": {
+    "status": "input_required",
+    "message": "请输入信息"
+  }
+}
+```
+
+结束文字</div>
+        <button onclick="testCase(3)">测试提取</button>
+        <div id="result3" class="result"></div>
+    </div>
+    
+    <script type="module">
+        import { messageProcessor } from '/src/utils/messageProcessor.js'
+        
+        window.testCase = async function(caseNum) {
+            const input = document.getElementById(`input${caseNum}`).innerText
+            const resultDiv = document.getElementById(`result${caseNum}`)
+            
+            try {
+                // 启用调试
+                messageProcessor.setDebugMode(true)
+                
+                // 模拟消息处理
+                const messageId = `test-${Date.now()}`
+                messageProcessor.processStreamChunk(messageId, input)
+                const processed = await messageProcessor.finishMessage(messageId)
+                
+                if (processed) {
+                    let result = '✅ 成功处理消息\n\n'
+                    
+                    // 显示提取结果
+                    result += `原始长度: ${processed.originalContent.length}\n`
+                    result += `显示文本: ${processed.displayContent.substring(0, 100)}...\n\n`
+                    
+                    if (processed.jsonData.length > 0) {
+                        result += `提取到 ${processed.jsonData.length} 个 JSON 对象:\n`
+                        processed.jsonData.forEach((json, idx) => {
+                            result += `\nJSON ${idx + 1}:\n${JSON.stringify(json, null, 2)}\n`
+                        })
+                    } else {
+                        result += '未提取到 JSON 数据\n'
+                    }
+                    
+                    if (processed.finalAnswer) {
+                        result += `\n✅ 找到 final_answer:\n`
+                        result += `状态: ${processed.finalAnswer.status}\n`
+                        result += `消息: ${processed.finalAnswer.message}\n`
+                        if (processed.finalAnswer.input_fields) {
+                            result += `字段数: ${processed.finalAnswer.input_fields.length}\n`
+                        }
+                    }
+                    
+                    resultDiv.textContent = result
+                    resultDiv.className = 'result'
+                } else {
+                    throw new Error('消息处理失败')
+                }
+            } catch (error) {
+                resultDiv.textContent = `❌ 错误: ${error.message}\n\n查看控制台了解详情`
+                resultDiv.className = 'result error'
+                console.error('测试失败:', error)
+            }
+        }
+        
+        // 页面加载后自动测试第一个案例
+        window.addEventListener('load', () => {
+            console.log('页面加载完成，准备测试...')
+        })
+    </script>
+</body>
+</html>

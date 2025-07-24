@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>流式 JSON 隐藏测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .stream-area {
+            min-height: 300px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: #f9f9f9;
+            font-family: monospace;
+            white-space: pre-wrap;
+            overflow-y: auto;
+        }
+        .controls {
+            margin: 15px 0;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        .status {
+            margin-top: 10px;
+            padding: 10px;
+            background: #e8f5e9;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .highlight {
+            background: #fff3cd;
+            padding: 2px 4px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <h1>流式 JSON 隐藏测试</h1>
+    
+    <div class="container">
+        <div class="section">
+            <h2>原始流式内容（包含 JSON）</h2>
+            <div id="originalContent" class="stream-area"></div>
+            
+            <div class="controls">
+                <button onclick="startStream()">开始流式测试</button>
+                <button onclick="clearTest()">清空</button>
+            </div>
+            
+            <div class="status">
+                状态：<span id="status">准备就绪</span>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>处理后内容（隐藏 JSON）</h2>
+            <div id="processedContent" class="stream-area"></div>
+            
+            <div class="status">
+                检测到 JSON：<span id="jsonDetected">否</span>
+            </div>
+        </div>
+    </div>
+    
+    <script type="module">
+        import { processStreamContent } from '/src/utils/streamProcessor.js'
+        
+        let isStreaming = false
+        let currentContent = ''
+        let processedContent = ''
+        
+        // 测试消息
+        const testMessage = `好的，我来帮您设计压缩弹簧。
+
+首先，让我了解一下您的需求。
+
+\`\`\`json
+{
+  "final_answer": {
+    "status": "input_required",
+    "message": "请提供压缩弹簧的设计参数",
+    "input_fields": [
+      {
+        "field_name": "wire_diameter",
+        "field_label": "钢丝直径 (mm)",
+        "field_type": "number",
+        "required": true
+      },
+      {
+        "field_name": "mean_diameter",
+        "field_label": "弹簧中径 (mm)",
+        "field_type": "number",
+        "required": true
+      }
+    ]
+  }
+}
+\`\`\`
+
+请填写上述参数，我将为您计算弹簧的其他特性。`
+        
+        window.startStream = async function() {
+            if (isStreaming) return
+            
+            isStreaming = true
+            currentContent = ''
+            processedContent = ''
+            
+            document.getElementById('status').textContent = '流式传输中...'
+            document.getElementById('originalContent').textContent = ''
+            document.getElementById('processedContent').textContent = ''
+            document.getElementById('jsonDetected').textContent = '否'
+            
+            // 模拟流式传输
+            let index = 0
+            const chunkSize = 10 // 每次传输的字符数
+            
+            const streamInterval = setInterval(() => {
+                if (index >= testMessage.length) {
+                    clearInterval(streamInterval)
+                    isStreaming = false
+                    document.getElementById('status').textContent = '传输完成'
+                    return
+                }
+                
+                // 获取下一个块
+                const chunk = testMessage.substring(index, index + chunkSize)
+                index += chunkSize
+                
+                // 更新原始内容
+                currentContent += chunk
+                document.getElementById('originalContent').textContent = currentContent
+                
+                // 处理并更新显示内容
+                const processed = processStreamContent(currentContent, '')
+                processedContent = processed.displayContent
+                document.getElementById('processedContent').textContent = processedContent
+                
+                // 更新状态
+                if (processed.hasJson) {
+                    document.getElementById('jsonDetected').textContent = '是'
+                    document.getElementById('jsonDetected').style.color = '#4caf50'
+                }
+                
+                if (processed.isProcessing) {
+                    document.getElementById('status').innerHTML = 
+                        '流式传输中... <span class="highlight">检测到未闭合的代码块</span>'
+                } else {
+                    document.getElementById('status').textContent = '流式传输中...'
+                }
+                
+            }, 50) // 每50ms传输一次
+        }
+        
+        window.clearTest = function() {
+            currentContent = ''
+            processedContent = ''
+            document.getElementById('originalContent').textContent = ''
+            document.getElementById('processedContent').textContent = ''
+            document.getElementById('status').textContent = '准备就绪'
+            document.getElementById('jsonDetected').textContent = '否'
+            document.getElementById('jsonDetected').style.color = 'inherit'
+        }
+    </script>
+</body>
+</html>

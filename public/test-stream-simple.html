@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>简单流式JSON隐藏测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .content-area {
+            min-height: 300px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: #f9f9f9;
+            font-family: monospace;
+            white-space: pre-wrap;
+            overflow-y: auto;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .status {
+            margin-top: 10px;
+            padding: 10px;
+            background: #e8f5e9;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>简单流式JSON隐藏测试</h1>
+    
+    <div class="container">
+        <div class="section">
+            <h2>原始内容</h2>
+            <div id="original" class="content-area"></div>
+        </div>
+        
+        <div class="section">
+            <h2>处理后内容（应该隐藏JSON）</h2>
+            <div id="processed" class="content-area"></div>
+        </div>
+    </div>
+    
+    <div style="margin-top: 20px;">
+        <button onclick="startTest()">开始测试</button>
+        <button onclick="clearTest()">清空</button>
+    </div>
+    
+    <div class="status">
+        <div>原始长度: <span id="origLen">0</span></div>
+        <div>处理后长度: <span id="procLen">0</span></div>
+        <div>状态: <span id="status">等待开始</span></div>
+    </div>
+    
+    <script>
+        const testMessage = `好的，我来帮您设计压缩弹簧。
+
+首先，让我了解一下您的需求。
+
+\`\`\`json
+{
+  "final_answer": {
+    "status": "input_required",
+    "message": "请提供压缩弹簧的设计参数",
+    "input_fields": [
+      {
+        "field_name": "wire_diameter",
+        "field_label": "钢丝直径 (mm)",
+        "field_type": "number",
+        "required": true
+      }
+    ]
+  }
+}
+\`\`\`
+
+请填写上述参数。`;
+
+        let timer = null;
+        let index = 0;
+        let originalContent = '';
+        let processedContent = '';
+        
+        // 简化的处理函数
+        function processContent(content) {
+            // 查找并移除JSON代码块
+            return content.replace(/```(?:json)?\s*\{[\s\S]*?\}\s*```/g, '');
+        }
+        
+        function startTest() {
+            if (timer) return;
+            
+            index = 0;
+            originalContent = '';
+            processedContent = '';
+            
+            document.getElementById('status').textContent = '流式传输中...';
+            
+            timer = setInterval(() => {
+                if (index >= testMessage.length) {
+                    clearInterval(timer);
+                    timer = null;
+                    document.getElementById('status').textContent = '完成';
+                    return;
+                }
+                
+                // 每次传输5个字符
+                const chunk = testMessage.substring(index, index + 5);
+                index += chunk.length;
+                
+                // 累积原始内容
+                originalContent += chunk;
+                document.getElementById('original').textContent = originalContent;
+                
+                // 处理内容
+                processedContent = processContent(originalContent);
+                document.getElementById('processed').textContent = processedContent;
+                
+                // 更新统计
+                document.getElementById('origLen').textContent = originalContent.length;
+                document.getElementById('procLen').textContent = processedContent.length;
+                
+            }, 100);
+        }
+        
+        function clearTest() {
+            if (timer) {
+                clearInterval(timer);
+                timer = null;
+            }
+            index = 0;
+            originalContent = '';
+            processedContent = '';
+            document.getElementById('original').textContent = '';
+            document.getElementById('processed').textContent = '';
+            document.getElementById('origLen').textContent = '0';
+            document.getElementById('procLen').textContent = '0';
+            document.getElementById('status').textContent = '等待开始';
+        }
+    </script>
+</body>
+</html>
