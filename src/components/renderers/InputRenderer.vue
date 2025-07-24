@@ -208,11 +208,17 @@ const debugMode = ref(false)
 const inputConfig = computed(() => {
   // 尝试从不同来源解析输入配置
   if (props.data && typeof props.data === 'object') {
+    // 直接就是final_answer数据
     if (props.data.status === 'input_required') {
       return props.data
     }
+    // 嵌套在config中
     if (props.data.config && props.data.config.status === 'input_required') {
       return props.data.config
+    }
+    // 从finalAnswer字段获取
+    if (props.data.finalAnswer && props.data.finalAnswer.status === 'input_required') {
+      return props.data.finalAnswer
     }
   }
   
