@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Reproduce Bug</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .test {
+      margin: 20px 0;
+      padding: 20px;
+      border: 1px solid #ccc;
+      background: #f5f5f5;
+    }
+    .error {
+      color: red;
+      font-weight: bold;
+    }
+    .success {
+      color: green;
+      font-weight: bold;
+    }
+    pre {
+      background: #263238;
+      color: #aed581;
+      padding: 10px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>重现 Bug</h1>
+  
+  <div id="output"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    // 直接测试最简单的情况
+    function testSimple() {
+      console.log('=== 简单测试 ===')
+      const processor = createSafeStreamProcessor()
+      processor.setDebugMode(true)
+      
+      const input = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+      
+      // 作为一个整体处理
+      processor.processChunk(input)
+      const result = processor.getFinalContent()
+      
+      console.log('输入:', input)
+      console.log('输出:', result)
+      console.log('期望: 好的。结束。')
+      
+      return {
+        name: '单块测试',
+        input,
+        output: result,
+        expected: '好的。结束。',
+        passed: result === '好的。结束。'
+      }
+    }
+    
+    // 测试你提到的具体问题
+    function testSpecificBug() {
+      console.log('\n=== 测试特定Bug ===')
+      const processor = createSafeStreamProcessor()
+      processor.setDebugMode(true)
+      
+      // 根据你的描述，输出了 {"final_answer": }
+      // 让我们看看什么情况下会发生这种情况
+      
+      // 手动构造一个会产生这种输出的场景
+      const chunks = [
+        '好的。',
+        '{"final_answer": {"status": "Done", "message": "完成"}}',
+        '结束。'
+      ]
+      
+      chunks.forEach(chunk => {
+        console.log(`处理: "${chunk}"`)
+        const result = processor.processChunk(chunk)
+        console.log(`当前输出: "${result.safeContent}"`)
+      })
+      
+      const final = processor.getFinalContent()
+      console.log('最终输出:', final)
+      
+      return {
+        name: '分块测试',
+        chunks,
+        output: final,
+        expected: '好的。结束。',
+        passed: final === '好的。结束。'
+      }
+    }
+    
+    // 尝试重现问题
+    function tryToReproduce() {
+      console.log('\n=== 尝试重现问题 ===')
+      
+      // 如果输出是 {"final_answer": }，可能是某种替换操作
+      const input = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+      
+      // 模拟可能的错误处理
+      // 可能是在某个地方，内层JSON被移除了？
+      const buggyOutput = input.replace(/{"status": "Done", "message": "完成"}/, '')
+      
+      console.log('如果进行了这样的替换:')
+      console.log('输入:', input)
+      console.log('输出:', buggyOutput)
+      console.log('这会产生:', buggyOutput)
+      
+      return {
+        name: '模拟错误替换',
+        description: '如果内层JSON被移除',
+        output: buggyOutput,
+        matches: buggyOutput === '好的。{"final_answer": }结束。'
+      }
+    }
+    
+    // 运行所有测试
+    const tests = [
+      testSimple(),
+      testSpecificBug(),
+      tryToReproduce()
+    ]
+    
+    // 显示结果
+    const output = document.getElementById('output')
+    output.innerHTML = tests.map(test => `
+      <div class="test">
+        <h3>${test.name}</h3>
+        ${test.description ? `<p>${test.description}</p>` : ''}
+        ${test.input ? `<p>输入: <code>${test.input}</code></p>` : ''}
+        ${test.chunks ? `<p>分块: ${test.chunks.map(c => `"${c}"`).join(', ')}</p>` : ''}
+        <p>输出: <code>${test.output}</code></p>
+        ${test.expected ? `<p>期望: <code>${test.expected}</code></p>` : ''}
+        <p class="${test.passed ? 'success' : 'error'}">
+          ${test.passed !== undefined ? (test.passed ? '✅ 通过' : '❌ 失败') : ''}
+          ${test.matches !== undefined ? (test.matches ? '✅ 匹配问题描述' : '❌ 不匹配') : ''}
+        </p>
+      </div>
+    `).join('')
+    
+    // 添加调试信息
+    output.innerHTML += `
+      <div class="test">
+        <h3>可能的原因</h3>
+        <ol>
+          <li>SafeStreamProcessor 在某个地方只隐藏了内层JSON</li>
+          <li>可能有其他代码在处理后对内容进行了二次处理</li>
+          <li>可能是显示层（如Vue模板）的问题</li>
+        </ol>
+        <p>请在 test-safe-debug.html 中查看控制台日志，特别注意：</p>
+        <ul>
+          <li>handleJsonComplete 被调用了几次？</li>
+          <li>每次调用时的 JSON 内容是什么？</li>
+          <li>是否有多个 JSON 跟踪器被创建？</li>
+        </ul>
+      </div>
+    `
+  </script>
+</body>
+</html>

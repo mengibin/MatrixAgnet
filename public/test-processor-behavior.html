@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Processor Behavior Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .test-case {
+      border: 2px solid #333;
+      margin: 20px 0;
+      padding: 20px;
+      background: #f9f9f9;
+    }
+    .step {
+      margin: 10px 0;
+      padding: 10px;
+      background: white;
+      border: 1px solid #ddd;
+    }
+    .step-header {
+      font-weight: bold;
+      color: #333;
+    }
+    .code {
+      background: #f5f5f5;
+      padding: 5px;
+      margin: 5px 0;
+    }
+    .state {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 10px;
+      margin: 5px 0;
+    }
+    .state-label {
+      font-weight: bold;
+    }
+    .state-value {
+      font-family: monospace;
+      background: #e8f4f8;
+      padding: 2px 5px;
+    }
+    .json-tracking {
+      background: #fff9c4;
+    }
+    .error {
+      background: #ffebee;
+      color: #c62828;
+      padding: 10px;
+      margin: 10px 0;
+    }
+    .success {
+      background: #e8f5e9;
+      color: #2e7d32;
+      padding: 10px;
+      margin: 10px 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>SafeStreamProcessor 行为测试</h1>
+  
+  <div id="test-output"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    // 创建一个包装器来捕获处理过程
+    class ProcessorWrapper {
+      constructor() {
+        this.processor = createSafeStreamProcessor()
+        this.processor.setDebugMode(true)
+        this.steps = []
+        
+        // 保存原始方法
+        const originalHandleJsonComplete = this.processor.handleJsonComplete.bind(this.processor)
+        
+        // 重写方法以捕获调用
+        this.processor.handleJsonComplete = () => {
+          this.captureState('handleJsonComplete 调用前')
+          const result = originalHandleJsonComplete()
+          this.captureState('handleJsonComplete 调用后')
+          return result
+        }
+      }
+      
+      processChunk(chunk) {
+        this.captureState(`处理块: "${chunk}"`)
+        const result = this.processor.processChunk(chunk)
+        this.captureState('处理块完成')
+        return result
+      }
+      
+      getFinalContent() {
+        this.captureState('getFinalContent 调用')
+        const result = this.processor.getFinalContent()
+        this.captureState('getFinalContent 完成')
+        return result
+      }
+      
+      captureState(event) {
+        const p = this.processor
+        this.steps.push({
+          event,
+          safeContent: p.safeContent,
+          workingBuffer: p.workingBuffer,
+          jsonTracker: p.jsonTracker ? {
+            buffer: p.jsonTracker.buffer,
+            depth: p.jsonTracker.depth,
+            inString: p.jsonTracker.inString,
+            escaped: p.jsonTracker.escaped
+          } : null,
+          inCodeBlock: p.inCodeBlock
+        })
+      }
+    }
+    
+    function runTest() {
+      const testInput = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+      const wrapper = new ProcessorWrapper()
+      
+      // 分块处理
+      const chunks = [
+        '好的。',
+        '{"final_',
+        'answer": ',
+        '{"status"',
+        ': "Done",',
+        ' "message',
+        '": "完成"',
+        '}}结束。'
+      ]
+      
+      console.log('开始测试...')
+      chunks.forEach(chunk => {
+        console.log(`处理块: "${chunk}"`)
+        wrapper.processChunk(chunk)
+      })
+      
+      const finalContent = wrapper.getFinalContent()
+      console.log('最终内容:', finalContent)
+      
+      // 显示结果
+      displayResults(wrapper.steps, finalContent, testInput)
+    }
+    
+    function displayResults(steps, finalContent, originalInput) {
+      const output = document.getElementById('test-output')
+      
+      // 找出关键步骤
+      const keySteps = steps.filter(step => 
+        step.event.includes('handleJsonComplete') ||
+        step.event.includes('检测到') ||
+        step.jsonTracker !== null ||
+        step.event.includes('getFinal')
+      )
+      
+      let html = `
+        <div class="test-case">
+          <h2>测试结果</h2>
+          <div class="state">
+            <div class="state-label">原始输入:</div>
+            <div class="state-value">${escapeHtml(originalInput)}</div>
+          </div>
+          <div class="state">
+            <div class="state-label">最终输出:</div>
+            <div class="state-value">${escapeHtml(finalContent)}</div>
+          </div>
+          <div class="state">
+            <div class="state-label">是否正确:</div>
+            <div class="state-value">
+              ${finalContent === '好的。结束。' ? 
+                '<span class="success">✅ 正确</span>' : 
+                '<span class="error">❌ 错误</span>'}
+            </div>
+          </div>
+        </div>
+        
+        <div class="test-case">
+          <h2>关键步骤</h2>
+          ${keySteps.map((step, i) => `
+            <div class="step ${step.jsonTracker ? 'json-tracking' : ''}">
+              <div class="step-header">步骤 ${i + 1}: ${step.event}</div>
+              <div class="state">
+                <div class="state-label">安全内容:</div>
+                <div class="state-value">"${escapeHtml(step.safeContent)}"</div>
+              </div>
+              <div class="state">
+                <div class="state-label">工作缓冲区:</div>
+                <div class="state-value">"${escapeHtml(step.workingBuffer)}"</div>
+              </div>
+              ${step.jsonTracker ? `
+                <div class="state">
+                  <div class="state-label">JSON 跟踪器:</div>
+                  <div class="state-value">
+                    缓冲: "${escapeHtml(step.jsonTracker.buffer.substring(0, 50))}..."<br>
+                    深度: ${step.jsonTracker.depth}<br>
+                    在字符串中: ${step.jsonTracker.inString ? '是' : '否'}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `
+      
+      output.innerHTML = html
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div')
+      div.textContent = text
+      return div.innerHTML
+    }
+    
+    // 运行测试
+    runTest()
+  </script>
+</body>
+</html>

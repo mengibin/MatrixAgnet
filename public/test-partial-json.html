@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Partial JSON Output Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .scenario {
+      margin: 20px 0;
+      padding: 20px;
+      border: 2px solid #333;
+      background: #f9f9f9;
+    }
+    .chunk {
+      display: inline-block;
+      padding: 5px 10px;
+      margin: 2px;
+      background: #e3f2fd;
+      border: 1px solid #1976d2;
+    }
+    .output-part {
+      display: inline-block;
+      padding: 5px 10px;
+      margin: 2px;
+      background: #ffecb3;
+      border: 1px solid #f57c00;
+    }
+    .hidden-part {
+      display: inline-block;
+      padding: 5px 10px;
+      margin: 2px;
+      background: #ffcdd2;
+      border: 1px solid #d32f2f;
+      text-decoration: line-through;
+    }
+    pre {
+      background: #f5f5f5;
+      padding: 10px;
+      border: 1px solid #ddd;
+    }
+  </style>
+</head>
+<body>
+  <h1>部分 JSON 输出问题分析</h1>
+  
+  <div class="scenario">
+    <h2>问题重现</h2>
+    <p>输入: <code>好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。</code></p>
+    <p>输出: <code>好的。{"final_answer": }结束。</code></p>
+    <p>分析: <span class="output-part">{"final_answer": </span> 被输出了，但 <span class="hidden-part">{"status": "Done", "message": "完成"}</span> 被隐藏了</p>
+  </div>
+  
+  <div id="test-results"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    // 测试各种可能导致部分输出的情况
+    function testScenario(name, chunks, description) {
+      const processor = createSafeStreamProcessor()
+      processor.setDebugMode(true)
+      
+      console.log(`\n=== ${name} ===`)
+      let results = []
+      
+      chunks.forEach((chunk, i) => {
+        console.log(`Chunk ${i}: "${chunk}"`)
+        const result = processor.processChunk(chunk)
+        results.push({
+          chunk,
+          safeContent: result.safeContent,
+          pending: result.isPending
+        })
+      })
+      
+      const final = processor.getFinalContent()
+      console.log(`Final: "${final}"`)
+      
+      return {
+        name,
+        description,
+        chunks,
+        results,
+        final
+      }
+    }
+    
+    function runTests() {
+      const scenarios = [
+        {
+          name: '场景1: 正常分块',
+          chunks: [
+            '好的。',
+            '{"final_answer": ',
+            '{"status": "Done", ',
+            '"message": "完成"}}',
+            '结束。'
+          ],
+          description: 'JSON 被正常分块'
+        },
+        {
+          name: '场景2: JSON 分割在关键位置',
+          chunks: [
+            '好的。{"final_answer"',
+            ': {"status": "Done", "message": "完成"}}结束。'
+          ],
+          description: 'JSON 在 "final_answer" 后分割'
+        },
+        {
+          name: '场景3: 极小块',
+          chunks: [
+            '好',
+            '的',
+            '。',
+            '{',
+            '"',
+            'f',
+            'i',
+            'n',
+            'a',
+            'l',
+            '_',
+            'a',
+            'n',
+            's',
+            'w',
+            'e',
+            'r',
+            '"',
+            ':',
+            ' ',
+            '{',
+            '"status": "Done", "message": "完成"}}结束。'
+          ],
+          description: '逐字符传输'
+        },
+        {
+          name: '场景4: 第一个 { 后立即分割',
+          chunks: [
+            '好的。{',
+            '"final_answer": {"status": "Done", "message": "完成"}}结束。'
+          ],
+          description: '在第一个 { 后分割'
+        }
+      ]
+      
+      const results = scenarios.map(s => testScenario(s.name, s.chunks, s.description))
+      
+      // 显示结果
+      const output = document.getElementById('test-results')
+      output.innerHTML = results.map(r => `
+        <div class="scenario">
+          <h3>${r.name}</h3>
+          <p>${r.description}</p>
+          <div>
+            <strong>分块:</strong>
+            ${r.chunks.map(c => `<span class="chunk">${escapeHtml(c)}</span>`).join('')}
+          </div>
+          <div style="margin-top: 10px;">
+            <strong>处理过程:</strong>
+            <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+              <tr style="background: #e0e0e0;">
+                <th style="border: 1px solid #999; padding: 5px;">块</th>
+                <th style="border: 1px solid #999; padding: 5px;">安全内容</th>
+                <th style="border: 1px solid #999; padding: 5px;">待处理</th>
+              </tr>
+              ${r.results.map(res => `
+                <tr>
+                  <td style="border: 1px solid #999; padding: 5px;"><code>${escapeHtml(res.chunk)}</code></td>
+                  <td style="border: 1px solid #999; padding: 5px;"><code>${escapeHtml(res.safeContent)}</code></td>
+                  <td style="border: 1px solid #999; padding: 5px;">${res.pending ? '是' : '否'}</td>
+                </tr>
+              `).join('')}
+            </table>
+          </div>
+          <div style="margin-top: 10px;">
+            <strong>最终输出:</strong> <code style="background: ${r.final === '好的。结束。' ? '#c8e6c9' : '#ffcdd2'}">
+              ${escapeHtml(r.final)}
+            </code>
+            ${r.final === '好的。结束。' ? ' ✅' : ' ❌'}
+          </div>
+        </div>
+      `).join('')
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div')
+      div.textContent = text
+      return div.innerHTML
+    }
+    
+    runTests()
+  </script>
+</body>
+</html>

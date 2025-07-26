@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Nested JSON Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .test-case {
+      margin: 20px 0;
+      padding: 15px;
+      border: 1px solid #ccc;
+      background: #f5f5f5;
+    }
+    .json-structure {
+      background: white;
+      padding: 10px;
+      margin: 10px 0;
+      border: 1px solid #ddd;
+    }
+    .level-1 {
+      color: #1976d2;
+    }
+    .level-2 {
+      color: #388e3c;
+      margin-left: 20px;
+    }
+    .output {
+      background: #fff3cd;
+      padding: 10px;
+      margin: 10px 0;
+      border: 1px solid #ffeaa7;
+    }
+  </style>
+</head>
+<body>
+  <h1>嵌套 JSON 测试</h1>
+  
+  <div class="test-case">
+    <h2>JSON 结构分析</h2>
+    <div class="json-structure">
+      <div class="level-1">
+        { <span style="color: #666;">// 外层对象，深度 1</span><br>
+        &nbsp;&nbsp;"final_answer": <span class="level-2">{ <span style="color: #666;">// 内层对象，深度 2</span><br>
+        &nbsp;&nbsp;&nbsp;&nbsp;"status": "Done",<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;"message": "完成"<br>
+        &nbsp;&nbsp;}</span> <span style="color: #666;">// 深度回到 1</span><br>
+        } <span style="color: #666;">// 深度回到 0，JSON 完成</span>
+      </div>
+    </div>
+  </div>
+  
+  <div id="test-output"></div>
+
+  <script>
+    // 模拟可能的错误情况
+    class BuggyProcessor {
+      constructor() {
+        this.output = ''
+        this.jsonTracker = null
+      }
+      
+      process(input) {
+        let pos = 0
+        
+        while (pos < input.length) {
+          const char = input[pos]
+          
+          if (this.jsonTracker) {
+            this.jsonTracker.buffer += char
+            
+            if (char === '{') {
+              this.jsonTracker.depth++
+              console.log(`深度增加到 ${this.jsonTracker.depth}`)
+              
+              // 错误：如果深度变成2，可能错误地创建新的跟踪器？
+              if (this.jsonTracker.depth === 2) {
+                console.log('⚠️ 检测到嵌套 JSON')
+                // 这里可能有问题
+              }
+            } else if (char === '}') {
+              this.jsonTracker.depth--
+              console.log(`深度减少到 ${this.jsonTracker.depth}`)
+              
+              // 错误情况1：只检查内层JSON？
+              if (this.jsonTracker.depth === 1 && 
+                  this.jsonTracker.buffer.includes('"status"')) {
+                console.log('隐藏内层 JSON')
+                // 可能只隐藏了一部分？
+                const innerStart = this.jsonTracker.buffer.lastIndexOf('{')
+                const outerPart = this.jsonTracker.buffer.substring(0, innerStart)
+                this.output += outerPart  // 错误地输出外层部分
+                this.jsonTracker.buffer = ''
+              }
+              
+              if (this.jsonTracker.depth === 0) {
+                console.log('JSON 完成')
+                // 如果buffer已经被部分输出，这里会有问题
+                if (this.jsonTracker.buffer) {
+                  this.output += this.jsonTracker.buffer
+                }
+                this.jsonTracker = null
+              }
+            }
+          } else if (char === '{') {
+            this.jsonTracker = {
+              buffer: '{',
+              depth: 1
+            }
+          } else {
+            this.output += char
+          }
+          
+          pos++
+        }
+        
+        return this.output
+      }
+    }
+    
+    // 测试
+    function runTests() {
+      const input = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+      
+      // 测试错误的处理器
+      console.log('=== 错误处理器测试 ===')
+      const buggy = new BuggyProcessor()
+      const buggyResult = buggy.process(input)
+      console.log('结果:', buggyResult)
+      
+      // 显示结果
+      const output = document.getElementById('test-output')
+      output.innerHTML = `
+        <div class="test-case">
+          <h2>错误处理器测试</h2>
+          <div>输入: <code>${input}</code></div>
+          <div class="output">
+            输出: <code>${buggyResult}</code>
+          </div>
+          <div>
+            分析: 这个错误的处理器可能会产生类似 <code>好的。{"final_answer": }结束。</code> 的输出
+          </div>
+        </div>
+        
+        <div class="test-case">
+          <h2>可能的问题</h2>
+          <ol>
+            <li><strong>部分缓冲区输出</strong>: 在处理嵌套 JSON 时，可能错误地输出了外层部分</li>
+            <li><strong>深度计算错误</strong>: 可能在某个深度错误地认为 JSON 结束了</li>
+            <li><strong>字符串处理问题</strong>: 如果没有正确处理字符串，可能会错误计算深度</li>
+          </ol>
+        </div>
+      `
+    }
+    
+    runTests()
+  </script>
+</body>
+</html>

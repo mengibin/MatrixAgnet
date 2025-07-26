@@ -279,6 +279,7 @@ import DoneRenderer from '@/components/renderers/DoneRenderer.vue'
 import { messageProcessor } from '@/utils/messageProcessor'
 import { processStreamContent } from '@/utils/streamProcessor'
 import { createDoubleBufferProcessor } from '@/utils/doubleBufferProcessor'
+import { createSafeStreamProcessor } from '@/utils/safeStreamProcessor'
 
 // 处理累积内容的函数（优化版）
 const processAccumulatedContent = (content, previousDisplayLength = 0, debugMode = false) => {
@@ -795,18 +796,16 @@ const handleStreamResponse = async (response) => {
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   
-  // 创建双缓冲区处理器
-  const bufferProcessor = createDoubleBufferProcessor()
-  bufferProcessor.setDebugMode(settings.value.debugMode)
+  // 创建安全流处理器（替代双缓冲区处理器）
+  const safeProcessor = createSafeStreamProcessor()
+  safeProcessor.setDebugMode(settings.value.debugMode)
   
   let assistantMessage = {
     id: 'assistant-' + Date.now(),
     content: '',               // 显示内容
     originalContent: '',       // 原始内容
     processedContent: '',      // 已处理内容
-    displayBuffer: '',         // 显示缓冲区
-    accumulateBuffer: '',      // 累积缓冲区
-    bufferProcessor,           // 保存处理器引用
+    safeProcessor,             // 保存安全处理器引用
     isUser: false,
     timestamp: new Date().toISOString(),
     isStreaming: true
@@ -1049,27 +1048,23 @@ const handleDifyEvent = async (data, assistantMessage) => {
         }
         assistantMessage.originalContent += answerContent
         
-        // 使用双缓冲区处理器处理内容
-        const processed = assistantMessage.bufferProcessor.processChunk(answerContent)
+        // 使用安全流处理器处理内容
+        const processed = assistantMessage.safeProcessor.processChunk(answerContent)
         
         // 更新显示内容
-        assistantMessage.content = processed.displayContent
+        assistantMessage.content = processed.safeContent
         
         // 调试信息
         if (settings.value.debugMode && processed.isPending) {
-          console.log('⏳ 检测到未闭合的代码块，等待更多内容')
-        }
-        
-        if (processed.hasJson && settings.value.debugMode) {
-          console.log('🎯 实时隐藏 JSON 代码块')
+          console.log('⏳ 有待处理的内容，可能包含JSON:', processed.pendingLength)
         }
         
         if (settings.value.debugMode) {
           console.log('📥 流式处理:', {
             messageId: assistantMessage.id,
             chunkLength: answerContent.length,
-            displayLength: assistantMessage.content.length,
-            hasJson: processed.hasJson
+            safeLength: assistantMessage.content.length,
+            pendingLength: processed.pendingLength
           })
         }
         
@@ -1115,27 +1110,23 @@ const handleDifyEvent = async (data, assistantMessage) => {
         }
         assistantMessage.originalContent += answerContent
         
-        // 使用双缓冲区处理器处理内容
-        const processed = assistantMessage.bufferProcessor.processChunk(answerContent)
+        // 使用安全流处理器处理内容
+        const processed = assistantMessage.safeProcessor.processChunk(answerContent)
         
         // 更新显示内容
-        assistantMessage.content = processed.displayContent
+        assistantMessage.content = processed.safeContent
         
         // 调试信息
         if (settings.value.debugMode && processed.isPending) {
-          console.log('⏳ 检测到未闭合的代码块，等待更多内容')
-        }
-        
-        if (processed.hasJson && settings.value.debugMode) {
-          console.log('🎯 实时隐藏 JSON 代码块')
+          console.log('⏳ 有待处理的内容，可能包含JSON:', processed.pendingLength)
         }
         
         if (settings.value.debugMode) {
           console.log('📥 流式处理:', {
             messageId: assistantMessage.id,
             chunkLength: answerContent.length,
-            displayLength: assistantMessage.content.length,
-            hasJson: processed.hasJson
+            safeLength: assistantMessage.content.length,
+            pendingLength: processed.pendingLength
           })
         }
         
@@ -1296,9 +1287,9 @@ const handleDifyEvent = async (data, assistantMessage) => {
         assistantMessage.metadata = data.metadata
       }
       
-      // 使用双缓冲区处理器获取最终内容
-      if (assistantMessage.bufferProcessor) {
-        assistantMessage.content = assistantMessage.bufferProcessor.getFinalContent()
+      // 使用安全流处理器获取最终内容
+      if (assistantMessage.safeProcessor) {
+        assistantMessage.content = assistantMessage.safeProcessor.getFinalContent()
         
         // 更新Vue
         const msgIdx = messages.value.findIndex(m => m.id === assistantMessage.id)
@@ -1307,7 +1298,7 @@ const handleDifyEvent = async (data, assistantMessage) => {
         }
         
         if (settings.value.debugMode) {
-          console.log('✅ 双缓冲区处理完成，最终内容长度:', assistantMessage.content.length)
+          console.log('✅ 安全流处理完成，最终内容长度:', assistantMessage.content.length)
         }
       }
       

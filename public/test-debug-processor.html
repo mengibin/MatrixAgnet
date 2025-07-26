@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Debug Processor Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .test-section {
+      margin: 20px 0;
+      padding: 20px;
+      border: 2px solid #333;
+      background: #f9f9f9;
+    }
+    .log-entry {
+      margin: 5px 0;
+      padding: 5px;
+      background: white;
+      border-left: 3px solid #2196f3;
+    }
+    .log-message {
+      font-weight: bold;
+      color: #1976d2;
+    }
+    .log-data {
+      color: #666;
+      margin-left: 20px;
+      font-size: 0.9em;
+    }
+    .result {
+      background: #fff3cd;
+      padding: 15px;
+      margin: 15px 0;
+      border: 1px solid #ffeaa7;
+    }
+    .error {
+      background: #f8d7da;
+      color: #721c24;
+    }
+    .success {
+      background: #d4edda;
+      color: #155724;
+    }
+    pre {
+      background: #f5f5f5;
+      padding: 10px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>SafeStreamProcessor 调试测试</h1>
+  
+  <div id="output"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessorDebug.js'
+    
+    function runTest(testName, input, chunks) {
+      console.log(`\n=== ${testName} ===`)
+      
+      const processor = createSafeStreamProcessor()
+      processor.setDebugMode(true)
+      
+      const results = []
+      
+      // 处理每个块
+      chunks.forEach((chunk, i) => {
+        const result = processor.processChunk(chunk)
+        results.push({
+          chunkIndex: i,
+          chunk: chunk,
+          safeContent: result.safeContent,
+          isPending: result.isPending,
+          pendingLength: result.pendingLength
+        })
+      })
+      
+      const finalContent = processor.getFinalContent()
+      const logs = processor.getDebugLogs()
+      
+      return {
+        testName,
+        input,
+        chunks,
+        results,
+        finalContent,
+        logs
+      }
+    }
+    
+    function displayTest(test) {
+      const expectedOutput = '好的。结束。'
+      const isCorrect = test.finalContent === expectedOutput
+      
+      return `
+        <div class="test-section">
+          <h2>${test.testName}</h2>
+          <div class="result ${isCorrect ? 'success' : 'error'}">
+            <strong>最终输出:</strong> <code>${escapeHtml(test.finalContent)}</code><br>
+            <strong>期望输出:</strong> <code>${escapeHtml(expectedOutput)}</code><br>
+            <strong>结果:</strong> ${isCorrect ? '✅ 正确' : '❌ 错误'}
+          </div>
+          
+          <h3>处理过程</h3>
+          <table style="width: 100%; border-collapse: collapse;">
+            <tr style="background: #e0e0e0;">
+              <th style="border: 1px solid #999; padding: 5px;">块 #</th>
+              <th style="border: 1px solid #999; padding: 5px;">输入块</th>
+              <th style="border: 1px solid #999; padding: 5px;">累积输出</th>
+              <th style="border: 1px solid #999; padding: 5px;">待处理</th>
+            </tr>
+            ${test.results.map(r => `
+              <tr>
+                <td style="border: 1px solid #999; padding: 5px;">${r.chunkIndex}</td>
+                <td style="border: 1px solid #999; padding: 5px;"><code>${escapeHtml(r.chunk)}</code></td>
+                <td style="border: 1px solid #999; padding: 5px;"><code>${escapeHtml(r.safeContent)}</code></td>
+                <td style="border: 1px solid #999; padding: 5px;">${r.pendingLength}</td>
+              </tr>
+            `).join('')}
+          </table>
+          
+          <h3>调试日志</h3>
+          <div style="max-height: 400px; overflow-y: auto;">
+            ${test.logs.map(log => `
+              <div class="log-entry">
+                <div class="log-message">${log.message}</div>
+                ${Object.keys(log.data).length > 0 ? `
+                  <div class="log-data">${
+                    Object.entries(log.data).map(([key, value]) => 
+                      `${key}: ${typeof value === 'string' && value.length > 100 ? 
+                        escapeHtml(value.substring(0, 100)) + '...' : 
+                        escapeHtml(String(value))}`
+                    ).join(', ')
+                  }</div>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div')
+      div.textContent = text
+      return div.innerHTML
+    }
+    
+    // 运行测试
+    const input = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+    
+    const tests = [
+      {
+        name: '测试1: 小块传输',
+        chunks: [
+          '好的。',
+          '{"fin',
+          'al_an',
+          'swer"',
+          ': {"s',
+          'tatus',
+          '": "D',
+          'one",',
+          ' "mes',
+          'sage"',
+          ': "完',
+          '成"}}',
+          '结束。'
+        ]
+      },
+      {
+        name: '测试2: 关键位置分割',
+        chunks: [
+          '好的。{"final_answer": ',
+          '{"status": "Done", "message": "完成"}}结束。'
+        ]
+      },
+      {
+        name: '测试3: 单个块',
+        chunks: [input]
+      }
+    ]
+    
+    const output = document.getElementById('output')
+    output.innerHTML = tests.map(t => 
+      displayTest(runTest(t.name, input, t.chunks))
+    ).join('')
+  </script>
+</body>
+</html>

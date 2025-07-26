@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>SafeStreamProcessor State Tracer</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .controls {
+      margin-bottom: 20px;
+    }
+    .state-trace {
+      display: grid;
+      grid-template-columns: auto auto auto auto auto 1fr;
+      gap: 10px;
+      border: 1px solid #ccc;
+      padding: 10px;
+      background: #f5f5f5;
+    }
+    .state-header {
+      font-weight: bold;
+      background: #333;
+      color: white;
+      padding: 5px;
+    }
+    .state-row {
+      display: contents;
+    }
+    .state-row:hover > div {
+      background: #e0e0e0;
+    }
+    .state-cell {
+      padding: 5px;
+      border: 1px solid #ddd;
+      background: white;
+    }
+    .json-tracking {
+      background: #fffacd;
+    }
+    .code-block {
+      background: #e6f3ff;
+    }
+    .final-output {
+      margin-top: 20px;
+      padding: 20px;
+      background: #f0f0f0;
+      border: 2px solid #333;
+    }
+    textarea {
+      width: 100%;
+      height: 150px;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <h1>SafeStreamProcessor 状态跟踪器</h1>
+  
+  <div class="controls">
+    <textarea id="input" placeholder="输入测试文本...">好的，用户想要设计一个压缩弹簧。让我帮您分析需求。
+
+{"final_answer": {"status": "input_required", "message": "缺少关键参数", "input_fields": [{"name": "type", "label": "类型"}]}}
+
+请提供以上参数。</textarea>
+    <button onclick="trace()">跟踪处理过程</button>
+    <button onclick="traceCharByChar()">逐字符跟踪</button>
+  </div>
+  
+  <div id="trace-output"></div>
+  
+  <div id="final-output" class="final-output"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    class TracingProcessor extends createSafeStreamProcessor().constructor {
+      constructor() {
+        super()
+        this.traces = []
+      }
+      
+      processWorkingBuffer() {
+        // 在处理前记录状态
+        this.addTrace('processWorkingBuffer start')
+        super.processWorkingBuffer()
+        this.addTrace('processWorkingBuffer end')
+      }
+      
+      handleJsonComplete() {
+        this.addTrace('handleJsonComplete', {
+          json: this.jsonTracker.buffer
+        })
+        super.handleJsonComplete()
+      }
+      
+      addTrace(event, extra = {}) {
+        this.traces.push({
+          event,
+          safeContent: this.safeContent,
+          workingBuffer: this.workingBuffer,
+          jsonTracker: this.jsonTracker ? {...this.jsonTracker} : null,
+          inCodeBlock: this.inCodeBlock,
+          ...extra
+        })
+      }
+      
+      processChunk(chunk) {
+        this.addTrace('processChunk', { chunk })
+        return super.processChunk(chunk)
+      }
+    }
+    
+    window.trace = function() {
+      const input = document.getElementById('input').value
+      const processor = new TracingProcessor()
+      processor.setDebugMode(true)
+      
+      // 分块处理
+      const chunkSize = 10
+      let pos = 0
+      
+      while (pos < input.length) {
+        const chunk = input.substring(pos, pos + chunkSize)
+        processor.processChunk(chunk)
+        pos += chunkSize
+      }
+      
+      const final = processor.getFinalContent()
+      
+      // 显示跟踪结果
+      displayTraces(processor.traces, final)
+    }
+    
+    window.traceCharByChar = function() {
+      const input = document.getElementById('input').value
+      const processor = new TracingProcessor()
+      processor.setDebugMode(true)
+      
+      // 逐字符处理
+      for (let i = 0; i < input.length; i++) {
+        processor.processChunk(input[i])
+      }
+      
+      const final = processor.getFinalContent()
+      
+      // 显示跟踪结果
+      displayTraces(processor.traces, final)
+    }
+    
+    function displayTraces(traces, finalOutput) {
+      const output = document.getElementById('trace-output')
+      output.innerHTML = `
+        <div class="state-trace">
+          <div class="state-header">事件</div>
+          <div class="state-header">安全内容长度</div>
+          <div class="state-header">工作缓冲区长度</div>
+          <div class="state-header">JSON跟踪</div>
+          <div class="state-header">代码块</div>
+          <div class="state-header">详情</div>
+          ${traces.map((trace, i) => `
+            <div class="state-row">
+              <div class="state-cell">${trace.event}</div>
+              <div class="state-cell">${trace.safeContent.length}</div>
+              <div class="state-cell">${trace.workingBuffer.length}</div>
+              <div class="state-cell ${trace.jsonTracker ? 'json-tracking' : ''}">
+                ${trace.jsonTracker ? `depth:${trace.jsonTracker.depth}` : '-'}
+              </div>
+              <div class="state-cell ${trace.inCodeBlock ? 'code-block' : ''}">
+                ${trace.inCodeBlock ? '是' : '否'}
+              </div>
+              <div class="state-cell">
+                ${formatDetails(trace)}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `
+      
+      document.getElementById('final-output').innerHTML = `
+        <h3>最终输出</h3>
+        <pre>${escapeHtml(finalOutput)}</pre>
+        <p>长度: ${finalOutput.length}</p>
+      `
+    }
+    
+    function formatDetails(trace) {
+      let details = []
+      
+      if (trace.chunk !== undefined) {
+        details.push(`块: "${escapeHtml(trace.chunk)}"`)
+      }
+      
+      if (trace.jsonTracker) {
+        details.push(`JSON缓冲: "${escapeHtml(trace.jsonTracker.buffer.substring(0, 30))}..."`)
+      }
+      
+      if (trace.json) {
+        details.push(`完成的JSON: ${trace.json.length}字符`)
+      }
+      
+      return details.join('<br>')
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div')
+      div.textContent = text
+      return div.innerHTML
+    }
+  </script>
+</body>
+</html>

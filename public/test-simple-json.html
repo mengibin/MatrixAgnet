@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Simple JSON Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .test {
+      margin: 20px 0;
+      padding: 15px;
+      border: 1px solid #ccc;
+      background: #f5f5f5;
+    }
+    .result {
+      margin: 10px 0;
+      padding: 10px;
+      background: white;
+    }
+    .pass {
+      color: green;
+    }
+    .fail {
+      color: red;
+    }
+    pre {
+      background: #f0f0f0;
+      padding: 10px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>简化 JSON 测试</h1>
+  
+  <div id="output"></div>
+
+  <script>
+    // 简化的处理器，只实现核心逻辑
+    class SimpleProcessor {
+      constructor() {
+        this.safeContent = ''
+        this.workingBuffer = ''
+        this.jsonTracker = null
+        this.logs = []
+      }
+      
+      log(msg) {
+        this.logs.push(msg)
+        console.log(msg)
+      }
+      
+      process(input) {
+        this.workingBuffer = input
+        this.processBuffer()
+        return this.safeContent
+      }
+      
+      processBuffer() {
+        let pos = 0
+        
+        while (pos < this.workingBuffer.length) {
+          // 如果正在跟踪JSON
+          if (this.jsonTracker) {
+            const char = this.workingBuffer[pos]
+            this.jsonTracker.buffer += char
+            
+            // 简化的深度计算（忽略字符串）
+            if (char === '{') {
+              this.jsonTracker.depth++
+              this.log(`深度增加到 ${this.jsonTracker.depth} at pos ${pos}`)
+            } else if (char === '}') {
+              this.jsonTracker.depth--
+              this.log(`深度减少到 ${this.jsonTracker.depth} at pos ${pos}`)
+              
+              if (this.jsonTracker.depth === 0) {
+                this.log(`JSON 完成: ${this.jsonTracker.buffer}`)
+                // 检查是否需要隐藏
+                if (this.jsonTracker.buffer.includes('"final_answer"')) {
+                  this.log('隐藏 final_answer JSON')
+                  // 不添加到输出
+                } else {
+                  this.safeContent += this.jsonTracker.buffer
+                }
+                this.jsonTracker = null
+                this.workingBuffer = this.workingBuffer.substring(pos + 1)
+                pos = 0
+                continue
+              }
+            }
+            pos++
+            continue
+          }
+          
+          // 检查JSON开始
+          if (this.workingBuffer[pos] === '{') {
+            this.log(`检测到 { at pos ${pos}`)
+            // 简化：直接开始跟踪
+            // 输出之前的内容
+            if (pos > 0) {
+              const before = this.workingBuffer.substring(0, pos)
+              this.safeContent += before
+              this.log(`输出之前的内容: "${before}"`)
+            }
+            
+            this.jsonTracker = {
+              buffer: '{',
+              depth: 1
+            }
+            this.log('开始跟踪 JSON')
+            
+            this.workingBuffer = this.workingBuffer.substring(pos + 1)
+            pos = 0
+            continue
+          }
+          
+          pos++
+        }
+        
+        // 输出剩余内容
+        if (!this.jsonTracker && this.workingBuffer) {
+          this.safeContent += this.workingBuffer
+          this.log(`输出剩余内容: "${this.workingBuffer}"`)
+        }
+      }
+    }
+    
+    // 测试
+    function runTests() {
+      const tests = [
+        {
+          name: '基本测试',
+          input: '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。',
+          expected: '好的。结束。'
+        },
+        {
+          name: 'JSON在开头',
+          input: '{"final_answer": {"status": "Done"}}后续文本',
+          expected: '后续文本'
+        },
+        {
+          name: '多个JSON',
+          input: 'A{"x":1}B{"final_answer":{"y":2}}C',
+          expected: 'A{"x":1}BC'
+        }
+      ]
+      
+      const output = document.getElementById('output')
+      let html = ''
+      
+      tests.forEach(test => {
+        const processor = new SimpleProcessor()
+        const result = processor.process(test.input)
+        const passed = result === test.expected
+        
+        html += `
+          <div class="test">
+            <h3>${test.name}</h3>
+            <div>输入: <code>${test.input}</code></div>
+            <div>期望: <code>${test.expected}</code></div>
+            <div>结果: <code>${result}</code></div>
+            <div class="${passed ? 'pass' : 'fail'}">
+              ${passed ? '✅ 通过' : '❌ 失败'}
+            </div>
+            <details>
+              <summary>日志</summary>
+              <pre>${processor.logs.join('\n')}</pre>
+            </details>
+          </div>
+        `
+      })
+      
+      output.innerHTML = html
+    }
+    
+    runTests()
+  </script>
+</body>
+</html>

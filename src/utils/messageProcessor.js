@@ -147,56 +147,68 @@ export class JsonExtractor {
 
     // 添加剩余的文本
     if (lastIndex < text.length) {
-      const remainingText = text.substring(lastIndex).trim()
-      if (remainingText) {
-        blocks.push({
-          type: 'text',
-          content: remainingText
-        })
+      const remainingText = text.substring(lastIndex)
+      if (remainingText.trim()) {
+        // 检查剩余文本中是否包含内联 JSON
+        const processedRemaining = this.processTextWithInlineJson(remainingText)
+        blocks.push(...processedRemaining)
       }
     }
 
-    // 如果没有找到任何代码块，尝试提取内联 JSON
+    // 如果没有找到任何内容，尝试处理整个文本的内联 JSON
     if (blocks.length === 0) {
-      const inlineJson = this.extractInlineJson(text)
-      if (inlineJson) {
-        // 获取 JSON 在文本中的位置
-        const jsonInfo = this.findJsonPositionInText(text)
-        if (jsonInfo) {
-          const result = []
-          
-          // 添加 JSON 之前的文本
-          if (jsonInfo.start > 0) {
-            const beforeText = text.substring(0, jsonInfo.start).trim()
-            if (beforeText) {
-              result.push({ type: 'text', content: beforeText })
-            }
-          }
-          
-          // 添加 JSON
-          result.push({ type: 'json', content: inlineJson, raw: jsonInfo.jsonStr })
-          
-          // 添加 JSON 之后的文本
-          if (jsonInfo.end < text.length) {
-            const afterText = text.substring(jsonInfo.end).trim()
-            if (afterText) {
-              result.push({ type: 'text', content: afterText })
-            }
-          }
-          
-          return result.length > 0 ? result : [{ type: 'json', content: inlineJson, raw: text }]
-        }
-        
-        // 如果找不到位置信息，返回原始处理方式
-        return [
-          { type: 'text', content: text },
-          { type: 'json', content: inlineJson, raw: '' }
-        ]
-      }
-      return [{ type: 'text', content: text }]
+      const processed = this.processTextWithInlineJson(text)
+      return processed.length > 0 ? processed : [{ type: 'text', content: text }]
     }
 
     return blocks
+  }
+  
+  /**
+   * 处理包含内联 JSON 的文本
+   */
+  static processTextWithInlineJson(text) {
+    const blocks = []
+    
+    // 尝试找到内联 JSON
+    const jsonInfo = this.findJsonPositionInText(text)
+    
+    if (jsonInfo) {
+      // 添加 JSON 之前的文本
+      if (jsonInfo.start > 0) {
+        const beforeText = text.substring(0, jsonInfo.start).trim()
+        if (beforeText) {
+          blocks.push({ type: 'text', content: beforeText })
+        }
+      }
+      
+      // 添加 JSON
+      blocks.push({ 
+        type: 'json', 
+        content: jsonInfo.parsed, 
+        raw: jsonInfo.jsonStr,
+        isInline: true  // 标记为内联 JSON
+      })
+      
+      // 添加 JSON 之后的文本
+      if (jsonInfo.end < text.length) {
+        const afterText = text.substring(jsonInfo.end).trim()
+        if (afterText) {
+          // 递归处理后续文本，可能还有更多 JSON
+          const afterBlocks = this.processTextWithInlineJson(afterText)
+          blocks.push(...afterBlocks)
+        }
+      }
+      
+      return blocks
+    }
+    
+    // 没有找到 JSON，返回纯文本
+    if (text.trim()) {
+      return [{ type: 'text', content: text.trim() }]
+    }
+    
+    return []
   }
   
   /**
@@ -371,7 +383,12 @@ export class MessageProcessor {
 
     // 提取 JSON 块
     const blocks = JsonExtractor.extractJsonBlocks(cachedMessage.content)
-    console.log('📋 提取的块:', blocks.map(b => ({ type: b.type, contentLength: b.content.length })))
+    console.log('📋 提取的块:', blocks.map(b => ({ 
+      type: b.type, 
+      contentLength: b.content ? JSON.stringify(b.content).length : 0,
+      isCodeBlock: b.isCodeBlock || false,
+      isInline: b.isInline || false
+    })))
     
     // 分离文本和 JSON 数据
     const textParts = []
@@ -392,6 +409,8 @@ export class MessageProcessor {
         if (block.isCodeBlock) {
           hasJsonCodeBlock = true
           console.log('📦 JSON 代码块将被隐藏，不在聊天框中显示')
+        } else if (block.isInline) {
+          console.log('🔍 检测到内联 JSON，将提取并处理')
         }
         
         // 检查是否包含 final_answer

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Fix Verification</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .test {
+      margin: 20px 0;
+      padding: 20px;
+      border: 2px solid #333;
+      background: #f5f5f5;
+    }
+    .success {
+      background: #e8f5e9;
+      color: #2e7d32;
+      border-color: #4caf50;
+    }
+    .error {
+      background: #ffebee;
+      color: #c62828;
+      border-color: #f44336;
+    }
+    pre {
+      background: #263238;
+      color: #aed581;
+      padding: 10px;
+      overflow-x: auto;
+    }
+    .log {
+      background: #333;
+      color: #0f0;
+      padding: 10px;
+      height: 300px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h1>修复验证测试</h1>
+  
+  <div id="results"></div>
+  
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    const results = document.getElementById('results')
+    
+    function runTest(name, chunks, expected) {
+      const testDiv = document.createElement('div')
+      testDiv.className = 'test'
+      
+      const processor = createSafeStreamProcessor()
+      processor.setDebugMode(true)
+      
+      // 捕获日志
+      const logs = []
+      const originalLog = console.log
+      console.log = function(...args) {
+        originalLog.apply(console, args)
+        logs.push(args.join(' '))
+      }
+      
+      // 处理chunks
+      let output = ''
+      chunks.forEach((chunk, i) => {
+        logs.push(`\n处理块 ${i}: "${chunk}"`)
+        const result = processor.processChunk(chunk)
+        output = result.safeContent
+        logs.push(`当前safeContent: "${output}"`)
+        logs.push(`workingBuffer长度: ${result.pendingLength}`)
+      })
+      
+      // 最终处理
+      const final = processor.getFinalContent()
+      logs.push(`\n最终内容: "${final}"`)
+      
+      // 恢复console.log
+      console.log = originalLog
+      
+      // 检查结果
+      const passed = final === expected
+      testDiv.className = `test ${passed ? 'success' : 'error'}`
+      
+      testDiv.innerHTML = `
+        <h2>${name}</h2>
+        <p><strong>输入chunks:</strong></p>
+        <pre>${chunks.map((c, i) => `[${i}] "${c}"`).join('\n')}</pre>
+        <p><strong>期望输出:</strong> <code>${expected}</code></p>
+        <p><strong>实际输出:</strong> <code>${final}</code></p>
+        <p><strong>结果:</strong> ${passed ? '✅ 通过' : '❌ 失败'}</p>
+        <details>
+          <summary>查看调试日志</summary>
+          <div class="log">${logs.join('\n')}</div>
+        </details>
+      `
+      
+      results.appendChild(testDiv)
+      return passed
+    }
+    
+    // 测试1：重现用户报告的问题
+    runTest('用户报告的问题场景', [
+      '好的。',
+      '{\"fina',
+      'l_answer',
+      '\": {\"st',
+      'atus\": \"',
+      'Done\", ',
+      '\"message',
+      '\": \"完成',
+      '\"}}',
+      '结束。'
+    ], '好的。结束。')
+    
+    // 测试2：简单测试
+    runTest('简单测试', [
+      '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+    ], '好的。结束。')
+    
+    // 测试3：JSON在开头
+    runTest('JSON在开头', [
+      '{"final_answer": {"status": "Done"}}后面的文本'
+    ], '后面的文本')
+    
+    // 测试4：多个JSON
+    runTest('多个JSON', [
+      '文本1',
+      '{"final_answer": {"a": 1}}',
+      '文本2',
+      '{"status": "ok"}',
+      '文本3'
+    ], '文本1文本2{"status": "ok"}文本3')
+    
+    // 测试5：嵌套JSON
+    runTest('嵌套JSON', [
+      '开始',
+      '{"final_answer": {"nested": {"deep": {"status": "Done"}}}}',
+      '结束'
+    ], '开始结束')
+    
+    // 测试6：不完整的JSON
+    runTest('不完整的JSON', [
+      '文本{"final_answer": {"status": "Done"'
+    ], '文本')
+  </script>
+</body>
+</html>

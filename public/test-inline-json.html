@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>内联 JSON 提取测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-case {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-input {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-family: monospace;
+            white-space: pre-wrap;
+            border: 1px solid #e5e7eb;
+        }
+        .test-output {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 15px;
+        }
+        .output-section {
+            background: #f0f9ff;
+            padding: 15px;
+            border-radius: 4px;
+            border: 1px solid #bae6fd;
+        }
+        .output-title {
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #0369a1;
+        }
+        .block-item {
+            background: white;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            border: 1px solid #e0e7ff;
+        }
+        .block-type {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .type-text {
+            background: #e0e7ff;
+            color: #4338ca;
+        }
+        .type-json {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .json-preview {
+            background: #f3f4f6;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            margin-top: 5px;
+        }
+        .success {
+            color: #16a34a;
+            font-weight: bold;
+        }
+        .error {
+            color: #dc2626;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>内联 JSON 提取测试</h1>
+        <p>测试系统是否能正确提取不在代码块中的 JSON 内容</p>
+    </div>
+
+    <!-- 测试用例 1 -->
+    <div class="test-case">
+        <h2>测试用例 1：纯内联 JSON</h2>
+        <div class="test-input" id="test1-input">{"final_answer": {"status": "Done", "message": "任务已完成"}}</div>
+        <button onclick="runTest('test1')">运行测试</button>
+        <div class="test-output" id="test1-output"></div>
+    </div>
+
+    <!-- 测试用例 2 -->
+    <div class="test-case">
+        <h2>测试用例 2：文本 + 内联 JSON</h2>
+        <div class="test-input" id="test2-input">工具调用失败，但根据已有知识，常见弹簧材料包括：65Mn（高弹性）、60Si2Mn（高强度）、SUS304/SUS316（耐腐蚀）。{"final_answer": {"status": "Done", "message": "材料选择需结合工作温度、腐蚀环境、载荷要求等参数。"}}</div>
+        <button onclick="runTest('test2')">运行测试</button>
+        <div class="test-output" id="test2-output"></div>
+    </div>
+
+    <!-- 测试用例 3 -->
+    <div class="test-case">
+        <h2>测试用例 3：复杂混合内容</h2>
+        <div class="test-input" id="test3-input">这是开始文本。
+
+{"final_answer": {"status": "input_required", "message": "请提供以下参数", "input_fields": [{"field_name": "temperature", "field_label": "工作温度"}]}}
+
+这是中间的文本。
+
+{"data": {"type": "chart", "values": [1, 2, 3]}}
+
+这是结束文本。</div>
+        <button onclick="runTest('test3')">运行测试</button>
+        <div class="test-output" id="test3-output"></div>
+    </div>
+
+    <!-- 测试用例 4 -->
+    <div class="test-case">
+        <h2>测试用例 4：代码块 + 内联 JSON 混合</h2>
+        <div class="test-input" id="test4-input">这里有一个代码块：
+
+```json
+{
+  "code_block": true,
+  "should_be_hidden": true
+}
+```
+
+还有一个内联 JSON：{"inline": true, "should_be_extracted": true}</div>
+        <button onclick="runTest('test4')">运行测试</button>
+        <div class="test-output" id="test4-output"></div>
+    </div>
+
+    <script type="module">
+        import { messageProcessor } from '/src/utils/messageProcessor.js'
+        
+        window.runTest = function(testId) {
+            const input = document.getElementById(`${testId}-input`).textContent
+            const outputDiv = document.getElementById(`${testId}-output`)
+            
+            try {
+                // 模拟消息处理流程
+                const messageId = `test-${Date.now()}`
+                messageProcessor.cache.startStreaming(messageId)
+                messageProcessor.cache.addChunk(messageId, input)
+                const cachedMessage = messageProcessor.cache.finishStreaming(messageId)
+                
+                // 提取 JSON 块
+                const blocks = messageProcessor.constructor.prototype.constructor.extractJsonBlocks(input)
+                
+                // 显示结果
+                let html = '<div class="output-section"><div class="output-title">提取的块：</div>'
+                
+                let textCount = 0
+                let jsonCount = 0
+                
+                blocks.forEach((block, index) => {
+                    html += '<div class="block-item">'
+                    html += `<span class="block-type type-${block.type}">${block.type.toUpperCase()}</span>`
+                    
+                    if (block.type === 'text') {
+                        textCount++
+                        html += `<div>内容: ${escapeHtml(block.content.substring(0, 100))}${block.content.length > 100 ? '...' : ''}</div>`
+                    } else if (block.type === 'json') {
+                        jsonCount++
+                        html += '<div>JSON 数据:</div>'
+                        html += `<div class="json-preview">${JSON.stringify(block.content, null, 2)}</div>`
+                        if (block.isCodeBlock) {
+                            html += '<div style="color: #6b7280; font-size: 12px; margin-top: 5px;">来源：代码块</div>'
+                        } else if (block.isInline) {
+                            html += '<div style="color: #6b7280; font-size: 12px; margin-top: 5px;">来源：内联 JSON</div>'
+                        }
+                    }
+                    
+                    html += '</div>'
+                })
+                
+                html += '</div>'
+                
+                // 统计信息
+                html += '<div class="output-section"><div class="output-title">统计信息：</div>'
+                html += `<div>文本块数量: ${textCount}</div>`
+                html += `<div>JSON块数量: <span class="${jsonCount > 0 ? 'success' : 'error'}">${jsonCount}</span></div>`
+                
+                // 检查是否提取到 final_answer
+                let hasFinalAnswer = false
+                blocks.forEach(block => {
+                    if (block.type === 'json' && block.content && block.content.final_answer) {
+                        hasFinalAnswer = true
+                    }
+                })
+                
+                html += `<div>包含 final_answer: <span class="${hasFinalAnswer ? 'success' : 'error'}">${hasFinalAnswer ? '是' : '否'}</span></div>`
+                html += '</div>'
+                
+                outputDiv.innerHTML = html
+                
+            } catch (error) {
+                outputDiv.innerHTML = `<div class="error">错误: ${error.message}</div>`
+                console.error('测试失败:', error)
+            }
+        }
+        
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }
+            return text.replace(/[&<>"']/g, char => map[char])
+        }
+    </script>
+</body>
+</html>

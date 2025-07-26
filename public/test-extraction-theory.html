@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>JSON Extraction Theory Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .theory {
+      background: #e3f2fd;
+      padding: 20px;
+      margin: 20px 0;
+      border-left: 5px solid #2196f3;
+    }
+    .step {
+      margin: 10px 0;
+      padding: 10px;
+      background: white;
+      border: 1px solid #ddd;
+    }
+    .correct {
+      color: green;
+    }
+    .wrong {
+      color: red;
+    }
+    code {
+      background: #f5f5f5;
+      padding: 2px 5px;
+    }
+  </style>
+</head>
+<body>
+  <h1>JSON 提取理论测试</h1>
+  
+  <div class="theory">
+    <h2>理论</h2>
+    <p>输出 <code>好的。{"final_answer": }结束。</code> 可能是因为：</p>
+    <ol>
+      <li>SafeStreamProcessor 正确隐藏了完整的 JSON</li>
+      <li>但某处的代码尝试"智能"地处理或替换 JSON</li>
+      <li>在这个过程中出错，导致部分 JSON 被重新插入</li>
+    </ol>
+  </div>
+  
+  <div id="test-output"></div>
+
+  <script>
+    // 模拟可能的错误场景
+    function simulateWrongExtraction(content) {
+      // 假设这是某个提取函数的错误实现
+      const jsonMatch = content.match(/\{"final_answer":\s*\{[^}]*\}\}/g)
+      if (jsonMatch) {
+        // 错误：只替换内部的JSON
+        const innerMatch = jsonMatch[0].match(/:\s*(\{[^}]*\})/)
+        if (innerMatch) {
+          // 错误地替换了内部JSON，留下了外壳
+          return content.replace(innerMatch[1], '')
+        }
+      }
+      return content
+    }
+    
+    // 另一个可能的错误场景
+    function simulatePartialReplacement(content) {
+      // 尝试替换final_answer的值
+      return content.replace(/"final_answer"\s*:\s*\{[^}]*\}/g, '"final_answer": ')
+    }
+    
+    // 测试
+    const originalContent = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+    
+    const scenarios = [
+      {
+        name: '错误提取场景1',
+        func: simulateWrongExtraction,
+        description: '尝试提取内部JSON但出错'
+      },
+      {
+        name: '错误提取场景2',
+        func: simulatePartialReplacement,
+        description: '部分替换导致JSON结构破坏'
+      },
+      {
+        name: '正则替换错误',
+        func: (content) => {
+          // 错误的正则替换
+          return content.replace(/\{"status"[^}]*\}/g, '')
+        },
+        description: '错误地移除了内部JSON'
+      }
+    ]
+    
+    const output = document.getElementById('test-output')
+    let html = ''
+    
+    scenarios.forEach(scenario => {
+      const result = scenario.func(originalContent)
+      const isMatch = result === '好的。{"final_answer": }结束。'
+      
+      html += `
+        <div class="step">
+          <h3>${scenario.name}</h3>
+          <p>${scenario.description}</p>
+          <p>输入: <code>${originalContent}</code></p>
+          <p>输出: <code class="${isMatch ? 'correct' : 'wrong'}">${result}</code></p>
+          <p>匹配问题输出: ${isMatch ? '✅ 是' : '❌ 否'}</p>
+        </div>
+      `
+    })
+    
+    // 添加正确的处理示例
+    html += `
+      <div class="step" style="background: #e8f5e9;">
+        <h3>正确的处理</h3>
+        <p>SafeStreamProcessor 应该完全隐藏整个JSON</p>
+        <p>输入: <code>${originalContent}</code></p>
+        <p>输出: <code class="correct">好的。结束。</code></p>
+      </div>
+    `
+    
+    output.innerHTML = html
+  </script>
+</body>
+</html>

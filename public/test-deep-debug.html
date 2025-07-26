@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Deep Debug SafeStreamProcessor</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    .control-panel {
+      background: #f5f5f5;
+      padding: 15px;
+      margin-bottom: 20px;
+      border: 1px solid #ccc;
+    }
+    .state-snapshot {
+      display: grid;
+      grid-template-columns: 50px 80px 200px 200px 100px 150px;
+      gap: 5px;
+      margin: 20px 0;
+      font-size: 12px;
+    }
+    .header {
+      font-weight: bold;
+      background: #333;
+      color: white;
+      padding: 5px;
+    }
+    .row {
+      display: contents;
+    }
+    .row:hover > div {
+      background: #fffacd;
+    }
+    .cell {
+      padding: 5px;
+      border: 1px solid #ddd;
+      background: white;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .output-change {
+      background: #ffeb3b;
+    }
+    .json-start {
+      background: #4caf50;
+      color: white;
+    }
+    .json-tracking {
+      background: #2196f3;
+      color: white;
+    }
+    .json-end {
+      background: #f44336;
+      color: white;
+    }
+    .problem {
+      background: #ffcdd2;
+      color: #b71c1c;
+      padding: 15px;
+      margin: 20px 0;
+      border: 2px solid #f44336;
+    }
+    .final-result {
+      background: #f5f5f5;
+      padding: 20px;
+      margin: 20px 0;
+      border: 2px solid #333;
+    }
+    pre {
+      background: #263238;
+      color: #aed581;
+      padding: 10px;
+      overflow-x: auto;
+      border-radius: 4px;
+    }
+    .highlight {
+      background: #ff5722;
+      color: white;
+      padding: 0 2px;
+    }
+  </style>
+</head>
+<body>
+  <h1>深度调试 SafeStreamProcessor</h1>
+  
+  <div class="control-panel">
+    <label>测试输入: 
+      <input type="text" id="testInput" value='好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。' style="width: 600px;">
+    </label>
+    <button onclick="runAnalysis()">分析</button>
+    <button onclick="runStepByStep()">逐步执行</button>
+  </div>
+  
+  <div id="output"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    // 创建一个可以拦截所有操作的代理处理器
+    class InstrumentedProcessor {
+      constructor() {
+        this.processor = createSafeStreamProcessor()
+        this.processor.setDebugMode(true)
+        this.snapshots = []
+        this.operations = []
+        
+        // 拦截关键属性的修改
+        this.instrumentProperty('safeContent')
+        this.instrumentProperty('workingBuffer')
+        this.instrumentProperty('jsonTracker')
+        
+        // 拦截方法调用
+        this.instrumentMethod('handleJsonComplete')
+        this.instrumentMethod('processWorkingBuffer')
+      }
+      
+      instrumentProperty(propName) {
+        let value = this.processor[propName]
+        Object.defineProperty(this.processor, propName, {
+          get: () => value,
+          set: (newValue) => {
+            const oldValue = value
+            value = newValue
+            this.recordOperation('SET_' + propName.toUpperCase(), {
+              oldValue: this.serializeValue(oldValue),
+              newValue: this.serializeValue(newValue)
+            })
+          }
+        })
+      }
+      
+      instrumentMethod(methodName) {
+        const original = this.processor[methodName]
+        this.processor[methodName] = (...args) => {
+          this.recordOperation('CALL_' + methodName.toUpperCase(), {
+            args: args.map(a => this.serializeValue(a))
+          })
+          const result = original.apply(this.processor, args)
+          this.recordOperation('RETURN_' + methodName.toUpperCase(), {
+            result: this.serializeValue(result)
+          })
+          return result
+        }
+      }
+      
+      serializeValue(value) {
+        if (value === null || value === undefined) return value
+        if (typeof value === 'string') return value
+        if (typeof value === 'number') return value
+        if (typeof value === 'boolean') return value
+        if (typeof value === 'object') {
+          return JSON.stringify(value, null, 2)
+        }
+        return String(value)
+      }
+      
+      recordOperation(type, data) {
+        this.operations.push({ type, data, timestamp: Date.now() })
+      }
+      
+      processChunk(chunk) {
+        const beforeState = this.captureState()
+        const result = this.processor.processChunk(chunk)
+        const afterState = this.captureState()
+        
+        this.snapshots.push({
+          chunk,
+          before: beforeState,
+          after: afterState,
+          result,
+          operations: [...this.operations]
+        })
+        this.operations = []
+        
+        return result
+      }
+      
+      captureState() {
+        return {
+          safeContent: this.processor.safeContent,
+          workingBuffer: this.processor.workingBuffer,
+          jsonTracker: this.processor.jsonTracker ? {
+            buffer: this.processor.jsonTracker.buffer,
+            depth: this.processor.jsonTracker.depth,
+            inString: this.processor.jsonTracker.inString
+          } : null,
+          inCodeBlock: this.processor.inCodeBlock
+        }
+      }
+      
+      getFinalContent() {
+        return this.processor.getFinalContent()
+      }
+    }
+    
+    window.runAnalysis = function() {
+      const input = document.getElementById('testInput').value
+      const processor = new InstrumentedProcessor()
+      
+      // 模拟问题场景
+      const chunks = [
+        '好的。{',
+        '"final_answer": {"status": "Done", "message": "完成"}}结束。'
+      ]
+      
+      console.log('=== 开始分析 ===')
+      chunks.forEach((chunk, i) => {
+        console.log(`\n处理块 ${i}: "${chunk}"`)
+        processor.processChunk(chunk)
+      })
+      
+      const finalContent = processor.getFinalContent()
+      console.log(`\n最终内容: "${finalContent}"`)
+      
+      // 分析问题
+      const problems = analyzeProblems(processor.snapshots, finalContent)
+      
+      // 显示结果
+      displayAnalysis(processor.snapshots, finalContent, problems)
+    }
+    
+    window.runStepByStep = function() {
+      const input = document.getElementById('testInput').value
+      let stepIndex = 0
+      const processor = new InstrumentedProcessor()
+      const chunks = input.split('')
+      
+      function processNext() {
+        if (stepIndex < chunks.length) {
+          processor.processChunk(chunks[stepIndex])
+          displayStepByStep(processor.snapshots, stepIndex)
+          stepIndex++
+        } else {
+          const final = processor.getFinalContent()
+          displayStepByStep(processor.snapshots, stepIndex, final)
+        }
+      }
+      
+      // 创建步进控制
+      const output = document.getElementById('output')
+      output.innerHTML = `
+        <div class="control-panel">
+          <button onclick="window.stepNext()">下一步</button>
+          <button onclick="window.stepAll()">执行所有</button>
+          <span id="stepInfo">步骤: 0/${chunks.length}</span>
+        </div>
+        <div id="stepOutput"></div>
+      `
+      
+      window.stepNext = processNext
+      window.stepAll = () => {
+        while (stepIndex < chunks.length) {
+          processNext()
+        }
+      }
+    }
+    
+    function analyzeProblems(snapshots, finalContent) {
+      const problems = []
+      
+      // 检查是否有JSON相关字符被输出
+      snapshots.forEach((snap, i) => {
+        const outputDiff = snap.after.safeContent.substring(snap.before.safeContent.length)
+        if (outputDiff && (outputDiff.includes('{') || outputDiff.includes('"final_answer"') || outputDiff.includes('}'))) {
+          problems.push({
+            step: i,
+            type: 'JSON_OUTPUT',
+            description: `JSON字符被输出: "${outputDiff}"`,
+            chunk: snap.chunk
+          })
+        }
+      })
+      
+      // 检查最终输出
+      if (finalContent.includes('{"final_answer"')) {
+        problems.push({
+          type: 'FINAL_JSON',
+          description: '最终输出包含不应该显示的JSON'
+        })
+      }
+      
+      return problems
+    }
+    
+    function displayAnalysis(snapshots, finalContent, problems) {
+      const output = document.getElementById('output')
+      
+      let html = `
+        <div class="final-result">
+          <h2>分析结果</h2>
+          <p><strong>最终输出:</strong> <code>${escapeHtml(finalContent)}</code></p>
+          <p><strong>期望输出:</strong> <code>好的。结束。</code></p>
+          <p><strong>匹配:</strong> ${finalContent === '好的。结束。' ? '✅ 正确' : '❌ 错误'}</p>
+        </div>
+      `
+      
+      if (problems.length > 0) {
+        html += `
+          <div class="problem">
+            <h3>发现的问题</h3>
+            ${problems.map(p => `
+              <div style="margin: 10px 0;">
+                <strong>${p.type}:</strong> ${p.description}
+                ${p.step !== undefined ? `(步骤 ${p.step})` : ''}
+              </div>
+            `).join('')}
+          </div>
+        `
+      }
+      
+      html += `
+        <h3>处理快照</h3>
+        <div class="state-snapshot">
+          <div class="header">步骤</div>
+          <div class="header">输入块</div>
+          <div class="header">安全内容</div>
+          <div class="header">工作缓冲区</div>
+          <div class="header">JSON状态</div>
+          <div class="header">操作</div>
+      `
+      
+      snapshots.forEach((snap, i) => {
+        const outputChanged = snap.after.safeContent !== snap.before.safeContent
+        const outputDiff = snap.after.safeContent.substring(snap.before.safeContent.length)
+        
+        html += `
+          <div class="row">
+            <div class="cell">${i}</div>
+            <div class="cell">${escapeHtml(snap.chunk)}</div>
+            <div class="cell ${outputChanged ? 'output-change' : ''}">
+              ${outputChanged ? `+${escapeHtml(outputDiff)}` : '无变化'}
+            </div>
+            <div class="cell" title="${escapeHtml(snap.after.workingBuffer)}">
+              ${escapeHtml(snap.after.workingBuffer.substring(0, 20))}...
+            </div>
+            <div class="cell ${snap.after.jsonTracker ? 'json-tracking' : ''}">
+              ${snap.after.jsonTracker ? `深度:${snap.after.jsonTracker.depth}` : '-'}
+            </div>
+            <div class="cell">
+              ${snap.operations.map(op => op.type).join(', ')}
+            </div>
+          </div>
+        `
+      })
+      
+      html += '</div>'
+      output.innerHTML = html
+    }
+    
+    function displayStepByStep(snapshots, currentStep, finalContent) {
+      const output = document.getElementById('stepOutput')
+      const current = snapshots[currentStep]
+      
+      if (!current && finalContent) {
+        output.innerHTML = `
+          <div class="final-result">
+            <h3>最终结果</h3>
+            <p>最终内容: <code>${escapeHtml(finalContent)}</code></p>
+          </div>
+        `
+        return
+      }
+      
+      if (!current) return
+      
+      output.innerHTML = `
+        <h3>步骤 ${currentStep}</h3>
+        <pre>
+输入: "${escapeHtml(current.chunk)}"
+之前: safeContent="${escapeHtml(current.before.safeContent)}"
+      workingBuffer="${escapeHtml(current.before.workingBuffer)}"
+之后: safeContent="${escapeHtml(current.after.safeContent)}"
+      workingBuffer="${escapeHtml(current.after.workingBuffer)}"
+JSON跟踪: ${current.after.jsonTracker ? JSON.stringify(current.after.jsonTracker, null, 2) : '无'}
+        </pre>
+      `
+      
+      document.getElementById('stepInfo').textContent = `步骤: ${currentStep + 1}/${snapshots.length}`
+    }
+    
+    function escapeHtml(str) {
+      const div = document.createElement('div')
+      div.textContent = str
+      return div.innerHTML
+    }
+  </script>
+</body>
+</html>

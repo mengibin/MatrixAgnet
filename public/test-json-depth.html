@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>JSON Depth Tracking Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .test-input {
+      background: #f5f5f5;
+      padding: 10px;
+      margin: 10px 0;
+      border: 1px solid #ccc;
+    }
+    .char-trace {
+      display: grid;
+      grid-template-columns: 50px 50px 100px 100px 100px 200px;
+      gap: 5px;
+      margin: 20px 0;
+      font-size: 12px;
+    }
+    .char-header {
+      font-weight: bold;
+      background: #333;
+      color: white;
+      padding: 5px;
+    }
+    .char-row {
+      display: contents;
+    }
+    .char-row:hover > div {
+      background: #ffffcc;
+    }
+    .char-cell {
+      padding: 5px;
+      border: 1px solid #ddd;
+      background: white;
+    }
+    .depth-increase {
+      background: #ccffcc;
+    }
+    .depth-decrease {
+      background: #ffcccc;
+    }
+    .in-string {
+      background: #e6f3ff;
+    }
+    .json-complete {
+      background: #ffff99;
+      font-weight: bold;
+    }
+    .output {
+      background: #f0f0f0;
+      padding: 15px;
+      margin: 20px 0;
+      border: 2px solid #333;
+    }
+    .error {
+      color: red;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <h1>JSON 深度跟踪测试</h1>
+  
+  <div class="test-input">
+    <h3>测试输入:</h3>
+    <pre>好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。</pre>
+  </div>
+  
+  <button onclick="runDetailedTrace()">详细跟踪</button>
+  <button onclick="runSimpleTest()">简单测试</button>
+  
+  <div id="trace-output"></div>
+  <div id="result-output" class="output"></div>
+
+  <script type="module">
+    // 简化的JSON跟踪器，用于调试
+    class SimpleJsonTracker {
+      constructor() {
+        this.buffer = ''
+        this.depth = 0
+        this.inString = false
+        this.escaped = false
+        this.traces = []
+      }
+      
+      processChar(char, index) {
+        this.buffer += char
+        
+        const prevDepth = this.depth
+        const prevInString = this.inString
+        
+        // 更新转义状态
+        if (this.escaped) {
+          this.escaped = false
+        } else if (char === '\\') {
+          this.escaped = true
+        } else if (char === '"' && !this.escaped) {
+          this.inString = !this.inString
+        }
+        
+        // 只在非字符串中计算深度
+        if (!this.inString && !this.escaped) {
+          if (char === '{' || char === '[') {
+            this.depth++
+          } else if (char === '}' || char === ']') {
+            this.depth--
+          }
+        }
+        
+        this.traces.push({
+          index,
+          char,
+          depth: this.depth,
+          inString: this.inString,
+          escaped: this.escaped,
+          depthChange: this.depth - prevDepth,
+          complete: this.depth === 0
+        })
+        
+        return this.depth === 0
+      }
+    }
+    
+    window.runDetailedTrace = function() {
+      const input = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+      const output = document.getElementById('trace-output')
+      
+      // 找到JSON开始位置
+      const jsonStart = input.indexOf('{')
+      if (jsonStart === -1) {
+        output.innerHTML = '<div class="error">未找到JSON</div>'
+        return
+      }
+      
+      // 创建跟踪器
+      const tracker = new SimpleJsonTracker()
+      let jsonEnd = -1
+      
+      // 从JSON开始处理
+      for (let i = jsonStart; i < input.length; i++) {
+        const char = input[i]
+        if (tracker.processChar(char, i)) {
+          jsonEnd = i
+          break
+        }
+      }
+      
+      // 显示跟踪结果
+      output.innerHTML = `
+        <h3>字符跟踪表:</h3>
+        <div class="char-trace">
+          <div class="char-header">索引</div>
+          <div class="char-header">字符</div>
+          <div class="char-header">深度</div>
+          <div class="char-header">在字符串中</div>
+          <div class="char-header">深度变化</div>
+          <div class="char-header">缓冲区</div>
+          ${tracker.traces.map(t => `
+            <div class="char-row">
+              <div class="char-cell">${t.index}</div>
+              <div class="char-cell">${escapeHtml(t.char)}</div>
+              <div class="char-cell ${t.complete ? 'json-complete' : ''}">${t.depth}</div>
+              <div class="char-cell ${t.inString ? 'in-string' : ''}">${t.inString ? '是' : '否'}</div>
+              <div class="char-cell ${t.depthChange > 0 ? 'depth-increase' : t.depthChange < 0 ? 'depth-decrease' : ''}">
+                ${t.depthChange > 0 ? '+1' : t.depthChange < 0 ? '-1' : '0'}
+              </div>
+              <div class="char-cell">${escapeHtml(tracker.buffer.substring(0, Math.min(30, tracker.buffer.length)))}...</div>
+            </div>
+          `).join('')}
+        </div>
+      `
+      
+      // 显示结果
+      const resultDiv = document.getElementById('result-output')
+      if (jsonEnd !== -1) {
+        const extractedJson = input.substring(jsonStart, jsonEnd + 1)
+        resultDiv.innerHTML = `
+          <h3>提取结果:</h3>
+          <p><strong>JSON 开始位置:</strong> ${jsonStart}</p>
+          <p><strong>JSON 结束位置:</strong> ${jsonEnd}</p>
+          <p><strong>提取的 JSON:</strong></p>
+          <pre>${escapeHtml(extractedJson)}</pre>
+          <p><strong>JSON 长度:</strong> ${extractedJson.length} 字符</p>
+          <p><strong>最终深度:</strong> ${tracker.depth} ${tracker.depth === 0 ? '✅ (正确)' : '❌ (错误)'}</p>
+        `
+      } else {
+        resultDiv.innerHTML = '<div class="error">JSON 未正确闭合，最终深度: ' + tracker.depth + '</div>'
+      }
+    }
+    
+    window.runSimpleTest = function() {
+      // 测试当前的处理逻辑
+      const testCases = [
+        {
+          name: "简单嵌套",
+          input: '{"a": {"b": "c"}}',
+          expected: '{"a": {"b": "c"}}'
+        },
+        {
+          name: "带转义的字符串",
+          input: '{"msg": "He said: \\"Hello\\""}',
+          expected: '{"msg": "He said: \\"Hello\\""}'
+        },
+        {
+          name: "字符串中的大括号",
+          input: '{"msg": "这是{大括号}"}',
+          expected: '{"msg": "这是{大括号}"}'
+        },
+        {
+          name: "实际案例",
+          input: '{"final_answer": {"status": "Done", "message": "完成"}}',
+          expected: '{"final_answer": {"status": "Done", "message": "完成"}}'
+        }
+      ]
+      
+      const output = document.getElementById('result-output')
+      let html = '<h3>测试结果:</h3>'
+      
+      testCases.forEach(test => {
+        const tracker = new SimpleJsonTracker()
+        let extractedEnd = -1
+        
+        for (let i = 0; i < test.input.length; i++) {
+          if (tracker.processChar(test.input[i], i)) {
+            extractedEnd = i
+            break
+          }
+        }
+        
+        const extracted = extractedEnd >= 0 ? test.input.substring(0, extractedEnd + 1) : '未完成'
+        const passed = extracted === test.expected
+        
+        html += `
+          <div style="margin: 10px 0; padding: 10px; background: ${passed ? '#e8f5e9' : '#ffebee'}">
+            <strong>${test.name}:</strong> ${passed ? '✅ 通过' : '❌ 失败'}<br>
+            输入: <code>${escapeHtml(test.input)}</code><br>
+            提取: <code>${escapeHtml(extracted)}</code><br>
+            期望: <code>${escapeHtml(test.expected)}</code><br>
+            最终深度: ${tracker.depth}
+          </div>
+        `
+      })
+      
+      output.innerHTML = html
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div')
+      div.textContent = text
+      return div.innerHTML
+    }
+    
+    // 自动运行详细跟踪
+    runDetailedTrace()
+  </script>
+</body>
+</html>

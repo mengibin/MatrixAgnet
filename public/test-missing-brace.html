@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Missing Brace Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .test-case {
+      margin: 20px 0;
+      padding: 20px;
+      border: 1px solid #ccc;
+      background: #f5f5f5;
+    }
+    .input, .output {
+      background: white;
+      padding: 10px;
+      margin: 10px 0;
+      border: 1px solid #ddd;
+      white-space: pre-wrap;
+    }
+    .error {
+      color: red;
+    }
+    .success {
+      color: green;
+    }
+  </style>
+</head>
+<body>
+  <h1>SafeStreamProcessor - Missing Brace Test</h1>
+  
+  <div id="results"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    function runTest(name, input, expectedOutput) {
+      const processor = createSafeStreamProcessor()
+      processor.setDebugMode(true)
+      
+      console.log(`\n=== Test: ${name} ===`)
+      console.log('Input:', input)
+      
+      // 模拟流式传输
+      const chunkSize = 10
+      let pos = 0
+      
+      while (pos < input.length) {
+        const chunk = input.substring(pos, pos + chunkSize)
+        processor.processChunk(chunk)
+        pos += chunkSize
+      }
+      
+      const result = processor.getFinalContent()
+      console.log('Output:', result)
+      console.log('Expected:', expectedOutput)
+      
+      const passed = result === expectedOutput
+      console.log('Result:', passed ? '✅ PASSED' : '❌ FAILED')
+      
+      // 显示结果
+      const div = document.createElement('div')
+      div.className = 'test-case'
+      div.innerHTML = `
+        <h3>${name}</h3>
+        <div class="input">Input:\n${escapeHtml(input)}</div>
+        <div class="output">Output:\n${escapeHtml(result)}</div>
+        <div class="output">Expected:\n${escapeHtml(expectedOutput)}</div>
+        <div class="${passed ? 'success' : 'error'}">
+          ${passed ? '✅ PASSED' : '❌ FAILED'}
+        </div>
+      `
+      document.getElementById('results').appendChild(div)
+      
+      return passed
+    }
+    
+    function escapeHtml(text) {
+      const div = document.createElement('div')
+      div.textContent = text
+      return div.innerHTML
+    }
+    
+    // 测试用例
+    const tests = [
+      {
+        name: "Simple inline JSON",
+        input: '好的。{"final_answer": {"status": "Done"}}结束。',
+        expected: '好的。结束。'
+      },
+      {
+        name: "Multi-line JSON",
+        input: `好的，用户想要设计一个压缩弹簧。让我帮您分析需求。
+
+{"final_answer": {"status": "input_required", "message": "缺少关键参数", "input_fields": [{"name": "type", "label": "类型"}]}}
+
+请提供以上参数。`,
+        expected: `好的，用户想要设计一个压缩弹簧。让我帮您分析需求。
+
+
+请提供以上参数。`
+      },
+      {
+        name: "JSON at start",
+        input: '{"final_answer": {"status": "Done"}}',
+        expected: ''
+      },
+      {
+        name: "Multiple JSONs",
+        input: '文本1。{"final_answer": {"status": "Done"}}文本2。{"status": "input_required"}文本3。',
+        expected: '文本1。文本2。文本3。'
+      },
+      {
+        name: "Code block JSON",
+        input: `这是文本。
+
+\`\`\`json
+{"final_answer": {"status": "Done"}}
+\`\`\`
+
+结束文本。`,
+        expected: `这是文本。
+
+
+结束文本。`
+      }
+    ]
+    
+    // 运行测试
+    console.log('Starting tests...')
+    let passed = 0
+    let total = tests.length
+    
+    tests.forEach(test => {
+      if (runTest(test.name, test.input, test.expected)) {
+        passed++
+      }
+    })
+    
+    console.log(`\n总结: ${passed}/${total} 测试通过`)
+    
+    // 特别调试有问题的案例
+    console.log('\n=== 详细调试 ===')
+    const processor = createSafeStreamProcessor()
+    processor.setDebugMode(true)
+    
+    const problematicInput = `好的，用户想要设计一个压缩弹簧。让我帮您分析需求。
+
+{"final_answer": {"status": "input_required", "message": "缺少关键参数", "input_fields": [{"name": "type", "label": "类型"}]}}
+
+请提供以上参数。`
+    
+    // 逐字符处理
+    console.log('逐字符处理:')
+    for (let i = 0; i < problematicInput.length; i++) {
+      const char = problematicInput[i]
+      const result = processor.processChunk(char)
+      if (char === '{' || char === '}') {
+        console.log(`字符 ${i}: '${char}' -> safeContent长度: ${result.safeContent.length}, pending: ${result.pendingLength}`)
+      }
+    }
+    
+    const final = processor.getFinalContent()
+    console.log('最终结果:', final)
+    console.log('第一个字符:', final[0])
+  </script>
+</body>
+</html>

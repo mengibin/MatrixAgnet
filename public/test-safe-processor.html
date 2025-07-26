@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Safe Stream Processor 测试</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    
+    .container {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    
+    .panel {
+      background: white;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    h1 {
+      color: #333;
+      margin-bottom: 30px;
+      text-align: center;
+    }
+    
+    h2 {
+      color: #666;
+      font-size: 18px;
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #eee;
+    }
+    
+    .test-case {
+      margin-bottom: 20px;
+    }
+    
+    .test-case h3 {
+      color: #333;
+      font-size: 16px;
+      margin-bottom: 10px;
+    }
+    
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 13px;
+      resize: vertical;
+    }
+    
+    button {
+      background: #007bff;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-right: 10px;
+    }
+    
+    button:hover {
+      background: #0056b3;
+    }
+    
+    .output {
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 4px;
+      padding: 15px;
+      margin-top: 10px;
+      font-family: monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      min-height: 100px;
+    }
+    
+    .debug-info {
+      background: #fff3cd;
+      border: 1px solid #ffeaa7;
+      border-radius: 4px;
+      padding: 10px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: #856404;
+    }
+    
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+    
+    .stat {
+      background: #e3f2fd;
+      padding: 10px;
+      border-radius: 4px;
+      text-align: center;
+    }
+    
+    .stat-label {
+      font-size: 12px;
+      color: #666;
+    }
+    
+    .stat-value {
+      font-size: 18px;
+      font-weight: bold;
+      color: #1976d2;
+    }
+    
+    .speed-controls {
+      margin: 10px 0;
+    }
+    
+    .speed-controls label {
+      margin-right: 10px;
+    }
+    
+    .predefined-tests {
+      margin-top: 20px;
+    }
+    
+    .predefined-tests button {
+      background: #28a745;
+      margin-bottom: 5px;
+      display: block;
+      width: 100%;
+      text-align: left;
+    }
+    
+    .predefined-tests button:hover {
+      background: #218838;
+    }
+  </style>
+</head>
+<body>
+  <h1>Safe Stream Processor 测试工具</h1>
+  
+  <div class="container">
+    <div class="panel">
+      <h2>输入测试</h2>
+      
+      <div class="test-case">
+        <h3>测试内容</h3>
+        <textarea id="testInput" placeholder="输入要测试的内容...">好的，用户想要设计一个压缩弹簧。让我帮您分析需求。
+
+{"final_answer": {"status": "input_required", "message": "缺少压缩弹簧设计的关键参数，请提供以下信息：", "input_fields": [
+  {"name": "spring_type", "label": "弹簧类型", "type": "select", "options": ["圆柱螺旋弹簧", "圆锥螺旋弹簧", "变径螺旋弹簧"], "required": true},
+  {"name": "material", "label": "材料", "type": "select", "options": ["65Mn", "60Si2Mn", "SUS304", "SUS316"], "required": true},
+  {"name": "wire_diameter", "label": "线径 (mm)", "type": "number", "min": 0.5, "max": 20, "required": true},
+  {"name": "outer_diameter", "label": "外径 (mm)", "type": "number", "min": 5, "max": 200, "required": true},
+  {"name": "free_length", "label": "自由长度 (mm)", "type": "number", "min": 10, "max": 500, "required": true},
+  {"name": "working_load", "label": "工作载荷 (N)", "type": "number", "min": 1, "max": 10000, "required": true},
+  {"name": "working_temperature", "label": "工作温度 (°C)", "type": "number", "min": -50, "max": 300, "required": false}
+]}}
+
+这些参数将帮助我计算弹簧的具体规格。</textarea>
+        
+        <div class="speed-controls">
+          <label>
+            模拟速度：
+            <input type="range" id="speedSlider" min="1" max="100" value="10">
+            <span id="speedValue">10</span> 字符/次
+          </label>
+          <label>
+            <input type="checkbox" id="debugMode" checked> 调试模式
+          </label>
+        </div>
+        
+        <button onclick="runTest()">开始测试</button>
+        <button onclick="resetTest()">重置</button>
+      </div>
+      
+      <div class="predefined-tests">
+        <h3>预定义测试用例</h3>
+        <button onclick="loadTest('inline')">内联 JSON (final_answer)</button>
+        <button onclick="loadTest('codeblock')">代码块 JSON</button>
+        <button onclick="loadTest('mixed')">混合内容</button>
+        <button onclick="loadTest('multiple')">多个内联 JSON</button>
+        <button onclick="loadTest('done')">Done 状态 JSON</button>
+      </div>
+    </div>
+    
+    <div class="panel">
+      <h2>处理结果</h2>
+      
+      <div class="test-case">
+        <h3>安全内容输出</h3>
+        <div id="safeOutput" class="output">等待测试...</div>
+        
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-label">安全内容长度</div>
+            <div id="safeLength" class="stat-value">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">待处理长度</div>
+            <div id="pendingLength" class="stat-value">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">隐藏内容</div>
+            <div id="hiddenCount" class="stat-value">0</div>
+          </div>
+        </div>
+        
+        <h3>调试信息</h3>
+        <div id="debugOutput" class="debug-info">调试信息将在这里显示...</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    let processor = null
+    let testInterval = null
+    let hiddenContentCount = 0
+    
+    // 预定义测试用例
+    const testCases = {
+      inline: `好的，用户想要设计一个压缩弹簧。让我帮您分析需求。
+
+{"final_answer": {"status": "input_required", "message": "缺少关键参数", "input_fields": [{"name": "type", "label": "类型"}]}}
+
+请提供以上参数。`,
+      
+      codeblock: `这是一个测试消息。
+
+\`\`\`json
+{"final_answer": {"status": "Done", "message": "操作完成"}}
+\`\`\`
+
+代码块后的文本。`,
+      
+      mixed: `开始文本。
+
+\`\`\`json
+{"code_block": "这个会被隐藏"}
+\`\`\`
+
+中间文本。{"final_answer": {"status": "Done", "message": "内联JSON也会被隐藏"}}
+
+结束文本。`,
+      
+      multiple: `第一部分。{"final_answer": {"status": "input_required", "message": "需要输入1"}}
+
+第二部分。{"final_answer": {"status": "Done", "message": "完成2"}}
+
+第三部分。`,
+      
+      done: `工具调用失败，但根据已有知识，常见弹簧材料包括：65Mn（高弹性）、60Si2Mn（高强度）、SUS304/SUS316（耐腐蚀）。{"final_answer": {"status": "Done", "message": "工具调用失败，但根据已有知识，常见弹簧材料包括：65Mn（高弹性）、60Si2Mn（高强度）、SUS304/SUS316（耐腐蚀）、Inconel 718（耐高温）、SWP-A（碳素钢）、50CrVA（耐疲劳）。"}}`
+    }
+    
+    window.loadTest = function(testName) {
+      if (testCases[testName]) {
+        document.getElementById('testInput').value = testCases[testName]
+      }
+    }
+    
+    window.runTest = function() {
+      // 清除之前的测试
+      if (testInterval) {
+        clearInterval(testInterval)
+      }
+      
+      // 创建新的处理器
+      processor = createSafeStreamProcessor()
+      processor.setDebugMode(document.getElementById('debugMode').checked)
+      hiddenContentCount = 0
+      
+      const input = document.getElementById('testInput').value
+      const speed = parseInt(document.getElementById('speedSlider').value)
+      
+      let position = 0
+      const debugMessages = []
+      const originalLength = input.length
+      
+      // 捕获console.log
+      const originalLog = console.log
+      console.log = function(...args) {
+        originalLog.apply(console, args)
+        if (args[0] && typeof args[0] === 'string') {
+          debugMessages.push(args[0])
+          if (args[0].includes('隐藏')) {
+            hiddenContentCount++
+          }
+        }
+      }
+      
+      testInterval = setInterval(() => {
+        if (position < input.length) {
+          // 获取下一块数据
+          const chunk = input.substring(position, position + speed)
+          position += speed
+          
+          // 处理数据块
+          const result = processor.processChunk(chunk)
+          
+          // 更新显示
+          document.getElementById('safeOutput').textContent = result.safeContent
+          document.getElementById('safeLength').textContent = result.safeContent.length
+          document.getElementById('pendingLength').textContent = result.pendingLength
+          document.getElementById('hiddenCount').textContent = hiddenContentCount
+          
+          // 更新调试信息
+          if (debugMessages.length > 0) {
+            document.getElementById('debugOutput').innerHTML = debugMessages.slice(-10).join('<br>')
+          }
+        } else {
+          // 测试完成
+          clearInterval(testInterval)
+          
+          // 获取最终内容
+          const finalContent = processor.getFinalContent()
+          document.getElementById('safeOutput').textContent = finalContent
+          document.getElementById('safeLength').textContent = finalContent.length
+          
+          // 显示完成信息
+          debugMessages.push(`✅ 测试完成 - 原始长度: ${originalLength}, 最终长度: ${finalContent.length}, 隐藏: ${originalLength - finalContent.length} 字符`)
+          document.getElementById('debugOutput').innerHTML = debugMessages.slice(-10).join('<br>')
+          
+          // 恢复console.log
+          console.log = originalLog
+        }
+      }, 50)
+    }
+    
+    window.resetTest = function() {
+      if (testInterval) {
+        clearInterval(testInterval)
+      }
+      processor = null
+      hiddenContentCount = 0
+      document.getElementById('safeOutput').textContent = '等待测试...'
+      document.getElementById('safeLength').textContent = '0'
+      document.getElementById('pendingLength').textContent = '0'
+      document.getElementById('hiddenCount').textContent = '0'
+      document.getElementById('debugOutput').textContent = '调试信息将在这里显示...'
+    }
+    
+    // 速度滑块更新
+    document.getElementById('speedSlider').addEventListener('input', (e) => {
+      document.getElementById('speedValue').textContent = e.target.value
+    })
+  </script>
+</body>
+</html>

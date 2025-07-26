@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Trace JSON Bug</title>
+  <style>
+    body {
+      font-family: monospace;
+      padding: 20px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .char-by-char {
+      display: grid;
+      grid-template-columns: 50px 80px 150px 100px 100px auto;
+      gap: 5px;
+      margin: 20px 0;
+    }
+    .header {
+      font-weight: bold;
+      background: #333;
+      color: white;
+      padding: 5px;
+    }
+    .row {
+      display: contents;
+    }
+    .row:hover > div {
+      background: #fffacd;
+    }
+    .cell {
+      padding: 5px;
+      border: 1px solid #ddd;
+      background: white;
+    }
+    .json-start {
+      background: #c8e6c9;
+    }
+    .json-tracking {
+      background: #e1f5fe;
+    }
+    .json-end {
+      background: #ffcdd2;
+    }
+    .output-char {
+      background: #fff9c4;
+      font-weight: bold;
+    }
+    .problem {
+      background: #ffebee;
+      color: #c62828;
+      padding: 10px;
+      margin: 10px 0;
+    }
+    .final-result {
+      padding: 20px;
+      margin: 20px 0;
+      border: 2px solid #333;
+      background: #f5f5f5;
+    }
+  </style>
+</head>
+<body>
+  <h1>JSON Bug 追踪</h1>
+  
+  <div id="output"></div>
+
+  <script type="module">
+    import { createSafeStreamProcessor } from '../src/utils/safeStreamProcessor.js'
+    
+    // 创建一个详细追踪的处理器
+    class DetailedTracker {
+      constructor() {
+        this.processor = createSafeStreamProcessor()
+        this.processor.setDebugMode(true)
+        this.events = []
+        this.currentState = {
+          safeContent: '',
+          workingBuffer: '',
+          jsonTracker: null
+        }
+      }
+      
+      processChar(char, index) {
+        // 记录处理前的状态
+        const beforeState = {
+          safeContent: this.processor.safeContent,
+          workingBufferLength: this.processor.workingBuffer.length,
+          jsonTracking: !!this.processor.jsonTracker,
+          jsonDepth: this.processor.jsonTracker?.depth || 0
+        }
+        
+        // 处理字符
+        const result = this.processor.processChunk(char)
+        
+        // 记录处理后的状态
+        const afterState = {
+          safeContent: this.processor.safeContent,
+          workingBufferLength: this.processor.workingBuffer.length,
+          jsonTracking: !!this.processor.jsonTracker,
+          jsonDepth: this.processor.jsonTracker?.depth || 0
+        }
+        
+        // 检测输出的变化
+        let outputChange = ''
+        if (afterState.safeContent.length > beforeState.safeContent.length) {
+          outputChange = afterState.safeContent.substring(beforeState.safeContent.length)
+        }
+        
+        this.events.push({
+          index,
+          char,
+          before: beforeState,
+          after: afterState,
+          outputChange,
+          event: this.detectEvent(beforeState, afterState)
+        })
+        
+        return result
+      }
+      
+      detectEvent(before, after) {
+        if (!before.jsonTracking && after.jsonTracking) {
+          return 'JSON_START'
+        }
+        if (before.jsonTracking && !after.jsonTracking) {
+          return 'JSON_END'
+        }
+        if (before.jsonDepth !== after.jsonDepth) {
+          return `DEPTH_${before.jsonDepth}_TO_${after.jsonDepth}`
+        }
+        if (after.safeContent.length > before.safeContent.length) {
+          return 'OUTPUT'
+        }
+        return ''
+      }
+      
+      getFinalContent() {
+        return this.processor.getFinalContent()
+      }
+    }
+    
+    // 运行测试
+    const input = '好的。{"final_answer": {"status": "Done", "message": "完成"}}结束。'
+    const tracker = new DetailedTracker()
+    
+    // 逐字符处理
+    for (let i = 0; i < input.length; i++) {
+      tracker.processChar(input[i], i)
+    }
+    
+    const finalContent = tracker.getFinalContent()
+    
+    // 分析问题
+    const problems = []
+    tracker.events.forEach(event => {
+      if (event.outputChange && 
+          (event.outputChange.includes('{') || 
+           event.outputChange.includes('"final_answer"') ||
+           event.outputChange.includes('}'))) {
+        problems.push({
+          index: event.index,
+          char: event.char,
+          output: event.outputChange,
+          reason: 'JSON相关字符被输出'
+        })
+      }
+    })
+    
+    // 显示结果
+    const output = document.getElementById('output')
+    output.innerHTML = `
+      <div class="final-result">
+        <h2>最终结果</h2>
+        <p><strong>输入:</strong> <code>${input}</code></p>
+        <p><strong>输出:</strong> <code>${finalContent}</code></p>
+        <p><strong>期望:</strong> <code>好的。结束。</code></p>
+        <p><strong>结果:</strong> ${finalContent === '好的。结束。' ? '✅ 正确' : '❌ 错误'}</p>
+      </div>
+      
+      ${problems.length > 0 ? `
+        <div class="problem">
+          <h3>发现的问题</h3>
+          ${problems.map(p => `
+            <div>位置 ${p.index}: 字符 '${p.char}' 导致输出了 '${p.output}' - ${p.reason}</div>
+          `).join('')}
+        </div>
+      ` : ''}
+      
+      <h2>逐字符追踪</h2>
+      <div class="char-by-char">
+        <div class="header">位置</div>
+        <div class="header">字符</div>
+        <div class="header">事件</div>
+        <div class="header">JSON深度</div>
+        <div class="header">输出变化</div>
+        <div class="header">累积输出</div>
+        
+        ${tracker.events.map(e => `
+          <div class="row">
+            <div class="cell">${e.index}</div>
+            <div class="cell">${escapeChar(e.char)}</div>
+            <div class="cell ${getEventClass(e.event)}">${e.event || '-'}</div>
+            <div class="cell">${e.after.jsonDepth}</div>
+            <div class="cell ${e.outputChange ? 'output-char' : ''}">${escapeChar(e.outputChange) || '-'}</div>
+            <div class="cell" style="font-size: 0.8em;">${e.after.safeContent.slice(-20)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `
+    
+    function escapeChar(char) {
+      if (char === '\n') return '\\n'
+      const div = document.createElement('div')
+      div.textContent = char
+      return div.innerHTML
+    }
+    
+    function getEventClass(event) {
+      if (event === 'JSON_START') return 'json-start'
+      if (event === 'JSON_END') return 'json-end'
+      if (event.includes('DEPTH')) return 'json-tracking'
+      return ''
+    }
+  </script>
+</body>
+</html>
